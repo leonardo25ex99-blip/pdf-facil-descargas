@@ -4,7 +4,7 @@
 const PROYECTO = 'cobros-escolares';
 const API_KEY = 'AIzaSyAfxH2gkR88iEnS4R7skcijjILEDW0x5Bc';
 const DOCS = `https://firestore.googleapis.com/v1/projects/${PROYECTO}/databases/(default)/documents`;
-const VERSION_WEB = '1.3 web';
+const VERSION_WEB = '1.4 web';
 
 const $ = (s, el = document) => el.querySelector(s);
 const app = $('#app');
@@ -688,17 +688,17 @@ async function vistaLlenar(p0) {
   const valores = () => { const v = {}; app.querySelectorAll('[data-n]').forEach(i => { if (i.value.trim()) v[i.dataset.n] = i.value.trim(); }); return v; };
   $('#carpeta').onchange = () => { if ($('#carpeta').value === '__nueva') { const n = (prompt('Nombre de la carpeta nueva') || '').trim(); if (n) { Carpetas.agregar(limpiarNombre(n)); const o = document.createElement('option'); o.textContent = limpiarNombre(n); $('#carpeta').insertBefore(o, $('#carpeta').lastElementChild); $('#carpeta').value = limpiarNombre(n); } else $('#carpeta').value = ''; } };
   $('#reg').onclick = () => vistaRegistro(p);
-  let folioCargado = null;
+  let folioCargado = null, delCliente = null;
   $('#cargarFolio').onclick = async () => {
     const f = $('#folio').value.toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (f.length < 4) return aviso('Escribe el folio que le salió al cliente');
     try {
       const d = await fsGet('partes/' + await sha1('folio|' + p.uid + '|' + f) + '_fol00');
       if (!d) throw new Error('No encontré el folio ' + f + ' en esta plantilla');
-      const v = JSON.parse(d.fields?.d?.stringValue || '{}').valores || {};
+      const od = JSON.parse(d.fields?.d?.stringValue || '{}'); const v = od.valores || {};
       if (!Object.keys(v).length) throw new Error('El cliente no llenó ningún dato');
       app.querySelectorAll('[data-n]').forEach(i => { i.value = v[i.dataset.n] || ''; });
-      folioCargado = f; $('#fol').innerHTML = `<b>Datos del folio ${esc(f)} cargados.</b><div class="gris">Revísalos y toca «Autorizar y crear contrato».</div>`;
+      folioCargado = f; delCliente = { folio: f, valores: v, fecha: od.fecha || 0 }; $('#fol').innerHTML = `<b>Datos del folio ${esc(f)} cargados.</b><div class="gris">Revísalos y toca «Autorizar y crear contrato».</div>`;
       $('#crear').textContent = 'Autorizar y crear contrato';
     } catch (e) { aviso(e.message.includes('fetch') ? 'Sin internet' : e.message); }
   };
@@ -717,9 +717,14 @@ async function vistaLlenar(p0) {
       const cambios = p.campos.flatMap(c => vals[c.n] ? c.textos.map(t => [t, vals[c.n]]) : []);
       const { blob, n } = await llenarDocumento(p.original, p.ext, cambios);
       const a = await guardarArchivo(fila ? fila.archivo : `${baseNom}.${p.ext}`, destino, blob);
+      // Dentro de la misma carpeta: lo que mandó el cliente, quién autorizó, fecha y hora y el No.
+      try {
+        const cl = delCliente && delCliente.folio === folioCargado ? delCliente : null;
+        await guardarArchivo('Datos del cliente y autorizacion.pdf', destino, await pdfConstancia({ plantilla: p.nombre, no: fila ? fila.no : null, autorizo: quienRegistra(), fechaAutorizo: Date.now(), folio: cl && cl.folio, fechaCliente: cl && cl.fecha, campos: p.campos, delCliente: cl ? cl.valores : {}, finales: vals, archivo: a.nombre }));
+      } catch (e) { console.warn(e); }
       if (fila) try { const { filas } = await Registro.leer(p.uid); await guardarArchivo(`Registro - ${limpiarNombre(p.nombre).slice(0, 60)}.xlsx`, 'Contratos/Registros', await excelRegistro(p, filas), true); } catch { }
       app.querySelectorAll('[data-n]').forEach(i => i.value = '');
-      if (folioCargado) { fetch(`${DOCS}/partes/${await sha1('folio|' + p.uid + '|' + folioCargado)}_fol00?key=${API_KEY}`, { method: 'DELETE' }).catch(() => { }); folioCargado = null; }
+      if (folioCargado) { fetch(`${DOCS}/partes/${await sha1('folio|' + p.uid + '|' + folioCargado)}_fol00?key=${API_KEY}`, { method: 'DELETE' }).catch(() => { }); folioCargado = null; delCliente = null; }
       $('#res').innerHTML = `<div class="tarjeta listo"><h3>${fila ? `¡Listo! Contrato No. ${fila.no} (${n} cambio(s))` : `¡Listo! Se hicieron ${n} cambio(s).`}</h3>
         ${fila ? '' : '<p style="color:#E65100">Sin internet: no se agregó al registro ni al Excel.</p>'}
         ${n === 0 ? '<p style="color:#C62828">No encontré los datos marcados en el documento. Revisa los campos con «Cambiar campos».</p>' : ''}
@@ -808,4 +813,38 @@ async function qrClientes(p0) {
     $('#qG', m).disabled = false;
     $('#qG', m).onclick = async () => { const a = await guardarArchivo(`QR clientes - ${limpiarNombre(p.nombre).slice(0, 50)}.png`, 'Contratos/QR', blob, true); compartirBlob(a.blob, a.nombre); };
   } catch (e) { $('#qrz', m).innerHTML = `<p style="color:#C62828">${esc(e.message.includes('fetch') ? 'Sin internet' : e.message)}</p>`; }
+}
+
+
+// «Datos del cliente y autorización» (igual que en Android y Windows)
+async function pdfConstancia(i) {
+  const fh = ms => { const d = new Date(ms), z = n => String(n).padStart(2, '0'); return `${z(d.getDate())}/${z(d.getMonth() + 1)}/${d.getFullYear()} a las ${z(d.getHours())}:${z(d.getMinutes())} h`; };
+  const L = [];
+  L.push(['Datos del cliente y autorización', 1], [i.plantilla, 3], ['', 0]);
+  L.push([`Contrato No. ${i.no != null ? String(i.no).padStart(3, '0') : '(sin número: se creó sin internet)'}`, 2], [`Archivo: ${i.archivo}`, 0], ['', 0]);
+  L.push(['AUTORIZACIÓN', 2], [`Autorizó: ${i.autorizo || '(sin nombre)'}`, 0], [`Fecha y hora: ${fh(i.fechaAutorizo)}`, 0], ['', 0]);
+  if (i.folio) {
+    L.push(['DATOS QUE MANDÓ EL CLIENTE', 2], [`Folio: ${i.folio}` + (i.fechaCliente > 0 ? `   ·   Llenado el ${fh(i.fechaCliente)}` : ''), 3]);
+    i.campos.forEach(c => L.push([`${c.etiqueta}: ${i.delCliente[c.n] || '—'}`, 0]));
+    const cam = i.campos.filter(c => i.finales[c.n] && (i.finales[c.n] || '') !== (i.delCliente[c.n] || ''));
+    if (cam.length) { L.push(['', 0], ['CORREGIDO AL AUTORIZAR', 2]); cam.forEach(c => L.push([`${c.etiqueta}: ${i.finales[c.n]}`, 0])); }
+  } else {
+    L.push(['DATOS CAPTURADOS', 2], ['Los capturó quien autorizó (sin folio del cliente).', 3]);
+    i.campos.forEach(c => L.push([`${c.etiqueta}: ${i.finales[c.n] || '—'}`, 0]));
+  }
+  const { PDFDocument, StandardFonts, rgb } = await libPdf();
+  const doc = await PDFDocument.create();
+  const f1 = await doc.embedFont(StandardFonts.Helvetica), f2 = await doc.embedFont(StandardFonts.HelveticaBold);
+  const W = 612, H = 792, M = 54; let pg = doc.addPage([W, H]), y = H - M;
+  const limpio = t => [...t].map(ch => { try { f1.encodeText(ch); return ch; } catch { return '?'; } }).join('');
+  for (const [t0, e] of L) {
+    const tam = e === 1 ? 18 : e === 2 ? 12.5 : 11, font = e === 1 || e === 2 ? f2 : f1;
+    const color = e === 1 || e === 2 ? rgb(0, 0.3, 0.25) : e === 3 ? rgb(0.4, 0.4, 0.4) : rgb(0, 0, 0);
+    const t = limpio(t0); const lineas = []; let li = '';
+    for (const w of t.split(' ')) { const x = li ? li + ' ' + w : w; if (font.widthOfTextAtSize(x, tam) > W - 2 * M && li) { lineas.push(li); li = w; } else li = x; }
+    lineas.push(li);
+    if (e === 2) y -= 4;
+    for (const l of lineas) { if (y < M + tam) { pg = doc.addPage([W, H]); y = H - M; } pg.drawText(l, { x: M, y, size: tam, font, color }); y -= tam * 1.45; }
+  }
+  return new Blob([await doc.save()], { type: 'application/pdf' });
 }
