@@ -1,5 +1,5 @@
 // Guarda la app para que abra sin internet. Cambia VERSION en cada actualización.
-const VERSION = 'pdffacil-web-1';
+const VERSION = 'pdffacil-web-2';
 const ARCHIVOS = ['./', 'index.html', 'estilo.css', 'app.js', 'manifest.webmanifest', 'icono-180.png', 'icono-192.png', 'icono-512.png', 'lib/jszip.min.js', 'lib/docx-preview.min.js'];
 
 self.addEventListener('install', e => {

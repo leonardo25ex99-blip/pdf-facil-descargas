@@ -4,7 +4,7 @@
 const PROYECTO = 'cobros-escolares';
 const API_KEY = 'AIzaSyAfxH2gkR88iEnS4R7skcijjILEDW0x5Bc';
 const DOCS = `https://firestore.googleapis.com/v1/projects/${PROYECTO}/databases/(default)/documents`;
-const VERSION_WEB = '1.0 web';
+const VERSION_WEB = '1.1 web';
 
 const $ = (s, el = document) => el.querySelector(s);
 const app = $('#app');
@@ -351,13 +351,16 @@ function vistaEntrar() {
     <div class="tarjeta suave"><h3>Entra con tu cuenta</h3>
     <p class="gris">Usa el mismo número de WhatsApp y contraseña que en tu celular Android o en Windows. Tu licencia es la de tu número.</p></div>
     <label class="campo"><span>WhatsApp (10 dígitos)</span><input type="tel" id="tel" inputmode="numeric" autocomplete="username" placeholder="8112345678"></label>
-    <label class="campo"><span>Contraseña</span><input type="password" id="clave" autocomplete="current-password"></label>
+    <label class="campo"><span>Contraseña</span><input type="password" id="clave" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+    <label style="display:flex;gap:8px;align-items:center;margin:-6px 0 14px" class="gris"><input type="checkbox" id="ver"> Ver contraseña</label>
     <button class="btn ancho" id="entrar">Entrar</button>
     <p id="err" style="color:#C62828"></p>
     <p style="text-align:center"><a href="#" id="olvide" style="color:var(--verde)">Olvidé mi contraseña</a></p>
-    <div class="tarjeta"><h3>¿Todavía no tienes cuenta?</h3><p class="gris">Activa PDF Fácil en un celular Android o en Windows y crea tu contraseña en «Mi cuenta». Después entra aquí con ese número.</p></div>
+    <div class="tarjeta"><h3>¿Todavía no tienes cuenta?</h3><p class="gris">Regístrate aquí con tus datos. Cuando te autoricen, podrás usar todas las herramientas.</p><button class="btn borde ancho" id="registro">Registrarme</button></div>
     <p class="gris" style="text-align:center">PDF Fácil para iPhone · ${VERSION_WEB}</p>`);
   $('#olvide').onclick = e => { e.preventDefault(); vistaRestablecer($('#tel').value); };
+  $('#ver').onchange = () => { $('#clave').type = $('#ver').checked ? 'text' : 'password'; };
+  $('#registro').onclick = () => vistaRegistrarme($('#tel').value);
   $('#entrar').onclick = async () => {
     const tel = digitos($('#tel').value), clave = $('#clave').value, err = $('#err');
     err.textContent = '';
@@ -375,6 +378,48 @@ function vistaEntrar() {
     $('#entrar').disabled = false; $('#entrar').textContent = 'Entrar';
   };
 }
+// ---- Registrarse desde el iPhone (le llega la solicitud al Generador, igual que desde Android) ----
+async function idEquipoWeb(tel) {
+  const h = hex(await crypto.subtle.digest('SHA-256', enc('PDFFACIL-ID|web-iphone|' + digitos(tel))));
+  return h.slice(0, 8).toUpperCase();
+}
+function vistaRegistrarme(telIni) {
+  pantalla('Registrarme', `
+    <div class="tarjeta suave"><p style="margin:0">Llena tus datos y crea tu contraseña. Te llega la autorización por WhatsApp; mientras tanto puedes entrar, pero las herramientas se abren cuando te activen.</p></div>
+    <label class="campo"><span>Nombre completo</span><input type="text" id="rNom" autocomplete="name"></label>
+    <label class="campo"><span>WhatsApp (10 dígitos)</span><input type="tel" id="rTel" inputmode="numeric" value="${esc(digitos(telIni))}" autocomplete="tel"></label>
+    <label class="campo"><span>Correo electrónico</span><input type="email" id="rCor" autocomplete="email" autocapitalize="off"></label>
+    <label class="campo"><span>Dependencia o lugar donde trabajas</span><input type="text" id="rDep" placeholder="ej. CFE"></label>
+    <label class="campo"><span>Contraseña (mínimo 4)</span><input type="password" id="rC1" autocomplete="new-password" autocapitalize="off"></label>
+    <label class="campo"><span>Escríbela otra vez</span><input type="password" id="rC2" autocomplete="new-password" autocapitalize="off"></label>
+    <button class="btn ancho" id="rOk">Mandar solicitud</button>
+    <p id="err" style="color:#C62828"></p>`, { atras: vistaEntrar });
+  $('#rOk').onclick = async () => {
+    const nombre = $('#rNom').value.trim(), tel = digitos($('#rTel').value), correo = $('#rCor').value.trim().toLowerCase(), dep = $('#rDep').value.trim().toUpperCase(), c1 = $('#rC1').value;
+    const err = $('#err'); err.textContent = '';
+    if (nombre.length < 3) return err.textContent = 'Escribe tu nombre completo';
+    if (tel.length < 10) return err.textContent = 'Escribe tu WhatsApp de 10 dígitos';
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(correo)) return err.textContent = 'Escribe un correo válido';
+    if (!dep) return err.textContent = 'Escribe tu dependencia o lugar de trabajo';
+    if (c1.length < 4) return err.textContent = 'La contraseña debe tener al menos 4 caracteres';
+    if (c1 !== $('#rC2').value) return err.textContent = 'Las contraseñas no son iguales';
+    const b = $('#rOk'); b.disabled = true; b.textContent = 'Mandando…';
+    try {
+      const ya = await obtenerCuenta(tel);
+      if (ya) throw new Error(ya.clave ? 'Ese número ya tiene cuenta. Entra con tu contraseña o usa «Olvidé mi contraseña».' : 'Ese número ya está registrado. Crea tu contraseña en «Mi cuenta» desde tu otro equipo.');
+      const id = await idEquipoWeb(tel);
+      const s = await fsPatch('solicitudes/' + id, { nombre: S(nombre), telefono: S(tel), nota: S('Registro desde iPhone'), estado: S('pendiente'), codigo: S(''), dependencia: S(dep), fecha: I(Date.now()), plataforma: S('iPhone'), correo: S(correo) },
+        { mask: ['nombre', 'telefono', 'nota', 'estado', 'codigo', 'dependencia', 'fecha', 'plataforma', 'correo'] });
+      if (!s.ok) throw new Error('No se pudo mandar la solicitud (' + s.status + ')');
+      const sal = nuevaSal(), h = await huella(c1, sal);
+      await parcharCuenta(tel, { sal: S(sal), clave: S(h), nombre: S(nombre), dependencia: S(dep), correo: S(correo) });
+      Perfil.set({ telefono: tel, nombre, dependencia: dep, correo, vence: -1, estado: '', huella: h });
+      aviso('Listo: se mandó tu solicitud. Te avisan por WhatsApp cuando te activen.', 5000);
+      inicio();
+    } catch (e) { err.textContent = String(e.message).includes('fetch') ? 'Sin internet. Conéctate para registrarte.' : e.message; b.disabled = false; b.textContent = 'Mandar solicitud'; }
+  };
+}
+
 function vistaRestablecer(telIni) {
   pantalla('Restablecer contraseña', `
     <div class="tarjeta suave"><p style="margin:0">1. Pide el restablecimiento.<br>2. Te mandan un código de 6 números por WhatsApp.<br>3. Escribe el código y tu contraseña nueva.</p></div>
@@ -420,7 +465,7 @@ function inicio() {
   const est = estadoLicencia(p);
   const herr = (id, letra, color, t, d) => `<div class="tarjeta herr" data-h="${id}"><div class="ic" style="background:${color}">${letra}</div><div><h3>${t}</h3><div class="gris">${d}</div></div></div>`;
   let cuerpo = '';
-  if (est !== 'ok') cuerpo += `<div class="tarjeta" style="border-color:#E65100"><h3>${est === 'vencida' ? 'Tu licencia venció' : est === 'revocada' ? 'Tu cuenta está desactivada' : 'Tu cuenta no tiene licencia'}</h3><p class="gris">Por ahora solo puedes ver tus archivos y abrir PDF. Pide que te la ${est === 'sin' ? 'activen' : 'renueven'}.</p></div>`;
+  if (est !== 'ok') cuerpo += `<div class="tarjeta" style="border-color:#E65100"><h3>${est === 'vencida' ? 'Tu licencia venció' : est === 'revocada' ? 'Tu cuenta está desactivada' : 'Tu solicitud está en espera'}</h3><p class="gris">${est === 'sin' ? 'Cuando te autoricen se abren todas las herramientas. ' : ''}Por ahora solo puedes ver tus archivos y abrir PDF.</p><button class="btn borde ancho" id="revisar">Ya me activaron: revisar</button></div>`;
   else cuerpo += herr('contratos', 'L', '#00796B', 'Llenar contratos', 'Marca los datos que cambian y llénalos rápido (Word, Excel, PowerPoint)');
   cuerpo += herr('archivos', 'M', '#00695C', 'Mis archivos', 'Todo lo que has guardado, con carpetas');
   cuerpo += herr('verpdf', 'V', '#00897B', 'Ver PDF', 'Abre un PDF o documento del iPhone');
@@ -428,6 +473,7 @@ function inicio() {
   pantalla('PDF Fácil', cuerpo);
   app.querySelectorAll('[data-h]').forEach(el => el.onclick = () => ({ contratos: vistaContratos, archivos: () => vistaArchivos(''), verpdf: verPdf })[el.dataset.h]());
   $('#cuenta').onclick = e => { e.preventDefault(); vistaCuenta(); };
+  if ($('#revisar')) $('#revisar').onclick = async () => { await refrescarCuenta(); if (!Perfil.get()) return vistaEntrar(); estadoLicencia(Perfil.get()) === 'ok' ? (aviso('¡Listo! Ya tienes tu licencia'), inicio()) : aviso('Todavía no te activan'); };
 }
 function vistaCuenta() {
   const p = Perfil.get(); const est = estadoLicencia(p);
@@ -708,6 +754,10 @@ async function vistaRegistro(p) {
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
 (async () => {
   if (!window.crypto?.subtle) { app.innerHTML = '<p style="padding:20px">Abre PDF Fácil desde su dirección https:// en Safari.</p>'; return; }
-  if (Perfil.get()) { inicio(); await refrescarCuenta(); if (!Perfil.get()) vistaEntrar(); }
+  if (Perfil.get()) {
+    inicio(); const antes = estadoLicencia(Perfil.get());
+    await refrescarCuenta();
+    if (!Perfil.get()) vistaEntrar(); else if (estadoLicencia(Perfil.get()) !== antes && $('.barra h1')?.textContent === 'PDF Fácil') inicio();
+  }
   else vistaEntrar();
 })();
