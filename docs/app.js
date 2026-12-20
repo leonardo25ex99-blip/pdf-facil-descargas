@@ -4,7 +4,7 @@
 const PROYECTO = 'cobros-escolares';
 const API_KEY = 'AIzaSyAfxH2gkR88iEnS4R7skcijjILEDW0x5Bc';
 const DOCS = `https://firestore.googleapis.com/v1/projects/${PROYECTO}/databases/(default)/documents`;
-const VERSION_WEB = '1.4 web';
+const VERSION_WEB = '1.5 web';
 
 const $ = (s, el = document) => el.querySelector(s);
 const app = $('#app');
@@ -670,8 +670,19 @@ async function vistaLlenar(p0) {
   let h = `<div class="fila" style="margin-bottom:12px"><button class="btn borde" id="reg">📊 Registro</button></div>
     <div class="tarjeta suave" id="sig">${cargando('Buscando el siguiente número…')}</div>
     <div class="tarjeta" id="fol"><b>¿El cliente llenó sus datos con el QR?</b><div class="fila" style="margin-top:8px"><input type="text" id="folio" placeholder="Folio" autocapitalize="characters" style="flex:1"><button class="btn" id="cargarFolio" style="flex:0 0 auto">Cargar</button></div></div>
-    <p class="gris">Escribe lo que quieres que diga en cada campo. Si dejas uno vacío, se queda como en el original.</p>`;
-  p.campos.forEach(c => { h += `<label class="campo"><span><span class="punto" style="background:${colorCampo(c.n)}"></span>${c.n}. ${esc(c.etiqueta)}</span><input type="text" data-n="${c.n}"><small>Antes decía: ${esc(c.textos[0])}</small></label>`; });
+    <div id="pend"></div>
+    <p class="gris">Escribe lo que quieres que diga en cada campo. Si dejas uno vacío, se queda como en el original. Marca ✓ si el dato está correcto o ✗ si está mal.</p>
+    <div class="fila" style="margin-bottom:8px"><button class="btn borde" id="todoOk" style="flex:0 0 auto">✓ Todo correcto</button></div>`;
+  p.campos.forEach(c => { h += `<div class="campo"><span><span class="punto" style="background:${colorCampo(c.n)}"></span>${c.n}. ${esc(c.etiqueta)}</span>
+      <div style="display:flex;gap:6px;align-items:center"><input type="text" data-n="${c.n}" style="flex:1">
+      <button class="marca ok" data-ok="${c.n}" title="Correcto">✓</button><button class="marca mal" data-mal="${c.n}" title="Está mal">✗</button></div>
+      <input type="text" data-nota="${c.n}" placeholder="¿Qué está mal? (opcional)" style="display:none;margin-top:6px;color:#C62828">
+      <small>Antes decía: ${esc(c.textos[0])}</small></div>`; });
+  h += `<div id="pendCaja" class="tarjeta" style="display:none;background:#FFEBEE"><b style="color:#C62828">Hay datos marcados con ✗</b>
+      <p class="gris">Déjalo pendiente: se guarda con su folio y cuando el cliente regrese con la papelería correcta lo buscas en «Pendientes» o con el folio y sigues donde te quedaste.</p>
+      <input type="text" id="notaGen" placeholder="¿Qué papelería falta? (opcional)" style="width:100%"><div style="height:8px"></div>
+      <button class="btn ancho" id="guardarPend" style="background:#E65100">Guardar como pendiente</button></div>
+    <p id="faltan" style="color:#E65100;display:none"></p>`;
   h += `<label class="campo"><span>Guardar en</span><select id="carpeta"><option value="">Carpeta del día (Contratos)</option>${carpetas.map(c => `<option>${esc(c)}</option>`).join('')}<option value="__nueva">+ Nueva carpeta…</option></select></label>
     <label class="campo"><span>Nombre del documento</span><input type="text" id="nomdoc" value="${esc(p.nombre)}"><small>Se le pone el número al inicio y se guarda en su propia carpeta, dentro de la del día</small></label>
     <button class="btn borde ancho" id="ticket">🧾 Imprimir para que el cliente revise</button><div style="height:12px"></div>
@@ -689,7 +700,71 @@ async function vistaLlenar(p0) {
   $('#carpeta').onchange = () => { if ($('#carpeta').value === '__nueva') { const n = (prompt('Nombre de la carpeta nueva') || '').trim(); if (n) { Carpetas.agregar(limpiarNombre(n)); const o = document.createElement('option'); o.textContent = limpiarNombre(n); $('#carpeta').insertBefore(o, $('#carpeta').lastElementChild); $('#carpeta').value = limpiarNombre(n); } else $('#carpeta').value = ''; } };
   $('#reg').onclick = () => vistaRegistro(p);
   let folioCargado = null, delCliente = null;
-  $('#cargarFolio').onclick = async () => {
+  const marcas = {}, notasM = {};
+  const pintar = () => {
+    p.campos.forEach(c => {
+      const m = marcas[c.n]; const bo = app.querySelector(`[data-ok="${c.n}"]`), bm = app.querySelector(`[data-mal="${c.n}"]`), nt = app.querySelector(`[data-nota="${c.n}"]`);
+      bo.classList.toggle('on', m === true); bm.classList.toggle('on', m === false);
+      nt.style.display = m === false ? '' : 'none'; if (m !== false) nt.value = ''; else nt.value = notasM[c.n] || nt.value;
+    });
+    const v = valores(); const hayMal = Object.values(marcas).some(x => x === false);
+    const sin = p.campos.filter(c => v[c.n] && marcas[c.n] !== true);
+    $('#pendCaja').style.display = hayMal ? '' : 'none';
+    $('#faltan').style.display = !hayMal && sin.length && Object.keys(v).length ? '' : 'none';
+    $('#faltan').textContent = 'Para autorizar, marca ✓ en: ' + sin.map(c => c.etiqueta).join(', ');
+    $('#crear').disabled = hayMal || sin.length > 0 || !Object.keys(v).length;
+  };
+  const limpiarMarcas = () => { for (const k in marcas) delete marcas[k]; for (const k in notasM) delete notasM[k]; $('#notaGen').value = ''; };
+  app.querySelectorAll('[data-ok]').forEach(b => b.onclick = () => { const n = b.dataset.ok; if (marcas[n] === true) delete marcas[n]; else { marcas[n] = true; delete notasM[n]; } pintar(); });
+  app.querySelectorAll('[data-mal]').forEach(b => b.onclick = () => { const n = b.dataset.mal; if (marcas[n] === false) { delete marcas[n]; delete notasM[n]; } else marcas[n] = false; pintar(); });
+  app.querySelectorAll('[data-nota]').forEach(i => i.oninput = () => { notasM[i.dataset.nota] = i.value; });
+  app.querySelectorAll('[data-n]').forEach(i => i.addEventListener('input', () => { if (marcas[i.dataset.n] === true) delete marcas[i.dataset.n]; pintar(); }));
+  $('#todoOk').onclick = () => { const v = valores(); p.campos.forEach(c => { if (v[c.n]) { marcas[c.n] = true; delete notasM[c.n]; } }); pintar(); };
+  const idFol = async f => 'partes/' + await sha1('folio|' + p.uid + '|' + f) + '_fol00';
+  const idPend = async () => 'partes/' + await sha1('pendientes|' + p.uid) + '_pen00';
+  const leerPend = async () => { try { const d = await fsGet(await idPend()); return d ? JSON.parse(d.fields?.d?.stringValue || '[]') : []; } catch { return []; } };
+  const guardarPendLista = async l => fsPatch(await idPend(), { d: S(JSON.stringify(l)) });
+  const fh = ms => { const d = new Date(ms), z = n => String(n).padStart(2, '0'); return `${z(d.getDate())}/${z(d.getMonth() + 1)} ${z(d.getHours())}:${z(d.getMinutes())}`; };
+  const mostrarPend = async () => {
+    const l = (await leerPend()).sort((a, b) => b.fecha - a.fecha);
+    $('#pend').innerHTML = !l.length || folioCargado ? '' : `<div class="tarjeta" style="background:#FFF3E0"><b style="color:#E65100">Pendientes (${l.length}) · faltaba papelería</b>
+      ${l.slice(0, 20).map(x => `<div class="fila" data-pf="${esc(x.folio)}" style="cursor:pointer;margin-top:8px;align-items:center"><span style="color:#C62828">✗</span><div style="flex:1"><b>Folio ${esc(x.folio)}</b>${x.nombre ? ' · ' + esc(x.nombre) : ''}<div class="gris" style="font-size:12px">${esc(x.nota || 'Sin nota')} · ${fh(x.fecha)}</div></div><span style="color:var(--verde)">Continuar</span></div>`).join('')}</div>`;
+    app.querySelectorAll('[data-pf]').forEach(e => e.onclick = () => { if (!$('#folio')) restaurarFol(); $('#folio').value = e.dataset.pf; cargarF(); });
+  };
+  mostrarPend(); pintar();
+  $('#guardarPend').onclick = async () => {
+    const b = $('#guardarPend'); b.disabled = true; b.textContent = 'Guardando…';
+    try {
+      const v = valores(); const ahora = Date.now();
+      let fol = folioCargado, orig = delCliente;
+      if (!fol) {
+        const LET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        for (let k = 0; k < 6 && !fol; k++) {
+          const f = Array.from(crypto.getRandomValues(new Uint8Array(6)), x => LET[x % LET.length]).join('');
+          const r = await fsPatch(await idFol(f), { d: S(JSON.stringify({ valores: v, fecha: ahora, capturado: true })) }, { pre: 'nuevo' });
+          if (r.ok) { fol = f; orig = { folio: f, valores: v, fecha: ahora }; }
+        }
+        if (!fol) throw new Error('No se pudo crear el folio');
+      }
+      const nm = {}; for (const k in marcas) nm[k] = marcas[k] ? 'ok' : 'mal';
+      const nn = {}; for (const k in notasM) if (notasM[k] && marcas[k] === false) nn[k] = notasM[k];
+      const quien = quienRegistra(), nota = $('#notaGen').value.trim();
+      const r = await fsPatch(await idFol(fol), { d: S(JSON.stringify({ valores: orig.valores, fecha: orig.fecha, revision: { valores: v, marcas: nm, notas: nn, nota, quien, fecha: ahora } })) });
+      if (!r.ok) throw new Error('No se pudo guardar (' + r.status + ')');
+      const camNom = p.campos.find(c => /nombre/i.test(c.etiqueta));
+      const nombre = (camNom && v[camNom.n]) || Object.values(v)[0] || '';
+      const l = (await leerPend()).filter(x => x.folio !== fol); l.push({ folio: fol, nombre, nota: nota || Object.values(nn).join('; '), quien, fecha: ahora });
+      await guardarPendLista(l);
+      aviso('Quedó pendiente con el folio ' + fol);
+      app.querySelectorAll('[data-n]').forEach(i => i.value = ''); limpiarMarcas(); folioCargado = null; delCliente = null;
+      restaurarFol(); $('#crear').textContent = 'Crear documento';
+      pintar(); mostrarPend();
+    } catch (e) { aviso(e.message.includes('fetch') ? 'Sin internet' : e.message); }
+    b.disabled = false; b.textContent = 'Guardar como pendiente';
+  };
+  const folHtml = $('#fol').innerHTML;
+  const restaurarFol = () => { $('#fol').innerHTML = folHtml; $('#cargarFolio').onclick = cargarF; };
+  const cargarF = async () => {
     const f = $('#folio').value.toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (f.length < 4) return aviso('Escribe el folio que le salió al cliente');
     try {
@@ -697,11 +772,17 @@ async function vistaLlenar(p0) {
       if (!d) throw new Error('No encontré el folio ' + f + ' en esta plantilla');
       const od = JSON.parse(d.fields?.d?.stringValue || '{}'); const v = od.valores || {};
       if (!Object.keys(v).length) throw new Error('El cliente no llenó ningún dato');
-      app.querySelectorAll('[data-n]').forEach(i => { i.value = v[i.dataset.n] || ''; });
-      folioCargado = f; delCliente = { folio: f, valores: v, fecha: od.fecha || 0 }; $('#fol').innerHTML = `<b>Datos del folio ${esc(f)} cargados.</b><div class="gris">Revísalos y toca «Autorizar y crear contrato».</div>`;
+      const rv = od.revision; limpiarMarcas();
+      const vv = rv && rv.valores && Object.keys(rv.valores).length ? rv.valores : v;
+      app.querySelectorAll('[data-n]').forEach(i => { i.value = vv[i.dataset.n] || ''; });
+      if (rv) { for (const k in rv.marcas || {}) marcas[k] = rv.marcas[k] === 'ok'; Object.assign(notasM, rv.notas || {}); $('#notaGen').value = rv.nota || ''; }
+      folioCargado = f; delCliente = { folio: f, valores: v, fecha: od.fecha || 0, revision: rv };
+      $('#fol').innerHTML = `<b>Datos del folio ${esc(f)} cargados.</b><div class="gris">Marca ✓ si cada dato está bien o ✗ si algo está mal.</div>` + (rv ? `<div style="color:#E65100;margin-top:6px">Quedó pendiente el ${fh(rv.fecha)} (${esc(rv.quien)})${rv.nota ? ': ' + esc(rv.nota) : ''}</div>` : '');
+      $('#pend').innerHTML = ''; pintar();
       $('#crear').textContent = 'Autorizar y crear contrato';
     } catch (e) { aviso(e.message.includes('fetch') ? 'Sin internet' : e.message); }
   };
+  $('#cargarFolio').onclick = cargarF;
   $('#ticket').onclick = () => dialogoTicket(() => { const v = valores(); return lineasTicket(p.nombre, siguiente, p.campos.map(c => [c.etiqueta, v[c.n] || ''])); });
   $('#crear').onclick = async () => {
     const vals = valores(); if (!Object.keys(vals).length) return aviso('Escribe al menos un dato');
@@ -720,11 +801,12 @@ async function vistaLlenar(p0) {
       // Dentro de la misma carpeta: lo que mandó el cliente, quién autorizó, fecha y hora y el No.
       try {
         const cl = delCliente && delCliente.folio === folioCargado ? delCliente : null;
-        await guardarArchivo('Datos del cliente y autorizacion.pdf', destino, await pdfConstancia({ plantilla: p.nombre, no: fila ? fila.no : null, autorizo: quienRegistra(), fechaAutorizo: Date.now(), folio: cl && cl.folio, fechaCliente: cl && cl.fecha, campos: p.campos, delCliente: cl ? cl.valores : {}, finales: vals, archivo: a.nombre }));
+        await guardarArchivo('Datos del cliente y autorizacion.pdf', destino, await pdfConstancia({ plantilla: p.nombre, no: fila ? fila.no : null, autorizo: quienRegistra(), fechaAutorizo: Date.now(), folio: cl && cl.folio, fechaCliente: cl && cl.fecha, campos: p.campos, delCliente: cl ? cl.valores : {}, finales: vals, archivo: a.nombre, revisado: true, pendienteAntes: cl && cl.revision ? `${fh(cl.revision.fecha)} (${cl.revision.quien})${cl.revision.nota ? ': ' + cl.revision.nota : ''}` : null }));
       } catch (e) { console.warn(e); }
       if (fila) try { const { filas } = await Registro.leer(p.uid); await guardarArchivo(`Registro - ${limpiarNombre(p.nombre).slice(0, 60)}.xlsx`, 'Contratos/Registros', await excelRegistro(p, filas), true); } catch { }
       app.querySelectorAll('[data-n]').forEach(i => i.value = '');
-      if (folioCargado) { fetch(`${DOCS}/partes/${await sha1('folio|' + p.uid + '|' + folioCargado)}_fol00?key=${API_KEY}`, { method: 'DELETE' }).catch(() => { }); folioCargado = null; delCliente = null; }
+      if (folioCargado) { fetch(`${DOCS}/partes/${await sha1('folio|' + p.uid + '|' + folioCargado)}_fol00?key=${API_KEY}`, { method: 'DELETE' }).catch(() => { }); const fc = folioCargado; try { const l = await leerPend(); if (l.some(x => x.folio === fc)) await guardarPendLista(l.filter(x => x.folio !== fc)); } catch { } folioCargado = null; delCliente = null; }
+      limpiarMarcas(); restaurarFol(); pintar(); mostrarPend();
       $('#res').innerHTML = `<div class="tarjeta listo"><h3>${fila ? `¡Listo! Contrato No. ${fila.no} (${n} cambio(s))` : `¡Listo! Se hicieron ${n} cambio(s).`}</h3>
         ${fila ? '' : '<p style="color:#E65100">Sin internet: no se agregó al registro ni al Excel.</p>'}
         ${n === 0 ? '<p style="color:#C62828">No encontré los datos marcados en el documento. Revisa los campos con «Cambiar campos».</p>' : ''}
@@ -736,7 +818,7 @@ async function vistaLlenar(p0) {
       $('#res').scrollIntoView({ behavior: 'smooth' });
       buscar();
     } catch (e) { aviso('No se pudo crear: ' + e.message); }
-    b.disabled = false; b.textContent = folioCargado ? 'Autorizar y crear contrato' : 'Crear documento';
+    b.textContent = folioCargado ? 'Autorizar y crear contrato' : 'Crear documento'; pintar();
   };
 }
 
@@ -822,7 +904,10 @@ async function pdfConstancia(i) {
   const L = [];
   L.push(['Datos del cliente y autorización', 1], [i.plantilla, 3], ['', 0]);
   L.push([`Contrato No. ${i.no != null ? String(i.no).padStart(3, '0') : '(sin número: se creó sin internet)'}`, 2], [`Archivo: ${i.archivo}`, 0], ['', 0]);
-  L.push(['AUTORIZACIÓN', 2], [`Autorizó: ${i.autorizo || '(sin nombre)'}`, 0], [`Fecha y hora: ${fh(i.fechaAutorizo)}`, 0], ['', 0]);
+  L.push(['AUTORIZACIÓN', 2], [`Autorizó: ${i.autorizo || '(sin nombre)'}`, 0], [`Fecha y hora: ${fh(i.fechaAutorizo)}`, 0]);
+  if (i.revisado) L.push(['Revisión: todos los datos se marcaron como correctos [OK].', 0]);
+  if (i.pendienteAntes) L.push([`Antes quedó pendiente: ${i.pendienteAntes}`, 3]);
+  L.push(['', 0]);
   if (i.folio) {
     L.push(['DATOS QUE MANDÓ EL CLIENTE', 2], [`Folio: ${i.folio}` + (i.fechaCliente > 0 ? `   ·   Llenado el ${fh(i.fechaCliente)}` : ''), 3]);
     i.campos.forEach(c => L.push([`${c.etiqueta}: ${i.delCliente[c.n] || '—'}`, 0]));
