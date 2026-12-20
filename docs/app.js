@@ -4,7 +4,7 @@
 const PROYECTO = 'cobros-escolares';
 const API_KEY = 'AIzaSyAfxH2gkR88iEnS4R7skcijjILEDW0x5Bc';
 const DOCS = `https://firestore.googleapis.com/v1/projects/${PROYECTO}/databases/(default)/documents`;
-const VERSION_WEB = '1.5 web';
+const VERSION_WEB = '1.6 web';
 
 const $ = (s, el = document) => el.querySelector(s);
 const app = $('#app');
@@ -159,34 +159,38 @@ const normal = s => String(s).replace(/\s+/g, ' ').trim();
 const escRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const patron = de => new RegExp(de.trim().split(/\s+/).filter(Boolean).map(escRe).join('[\\s\\u00A0]+'), 'g');
 
-function reemplazarEnParrafo(nodos, cambios) {
-  if (!nodos.length) return 0;
-  let n = 0;
+// Busca todos los datos en el texto ORIGINAL de una vez (largos primero, sin encimarse) y reemplaza de derecha a izquierda:
+// así un valor nuevo nunca se vuelve a reemplazar.
+function buscarTodos(todo, cambios) {
+  const el = [];
   for (const [de, a] of cambios) {
     if (!de.trim()) continue;
-    const re = patron(de); let desde = 0;
-    for (;;) {
-      const textos = nodos.map(x => x.textContent || ''); const todo = textos.join('');
-      re.lastIndex = desde; const m = re.exec(todo); if (!m) break;
-      const s = m.index, e = s + m[0].length; let off = 0, puesto = false;
-      nodos.forEach((nodo, k) => {
-        const t = textos[k], a0 = off, b0 = off + t.length; off = b0;
-        if (b0 <= s || a0 >= e) return;
-        const ls = Math.max(s, a0) - a0, le = Math.min(e, b0) - a0;
-        nodo.textContent = t.slice(0, ls) + (puesto ? '' : a) + t.slice(le);
-        nodo.setAttribute('xml:space', 'preserve'); puesto = true;
-      });
-      n++; desde = s + a.length;
-    }
+    const re = patron(de); re.lastIndex = 0; let m;
+    while ((m = re.exec(todo))) { const s = m.index, e = s + m[0].length; if (!m[0].length) { re.lastIndex++; continue; } if (!el.some(x => s < x[1] && e > x[0])) el.push([s, e, a]); }
   }
-  return n;
+  return el.sort((x, y) => y[0] - x[0]);
+}
+function reemplazarEnParrafo(nodos, cambios) {
+  if (!nodos.length) return 0;
+  const hall = buscarTodos(nodos.map(x => x.textContent || '').join(''), cambios);
+  for (const [s, e, a] of hall) {
+    const textos = nodos.map(x => x.textContent || ''); let off = 0, puesto = false;
+    nodos.forEach((nodo, k) => {
+      const t = textos[k], a0 = off, b0 = off + t.length; off = b0;
+      if (b0 <= s || a0 >= e) return;
+      const ls = Math.max(s, a0) - a0, le = Math.min(e, b0) - a0;
+      nodo.textContent = t.slice(0, ls) + (puesto ? '' : a) + t.slice(le);
+      nodo.setAttribute('xml:space', 'preserve'); puesto = true;
+    });
+  }
+  return hall.length;
 }
 async function llenarDocumento(blob, ext, cambios) {
   const lista = cambios.filter(c => c[0]).sort((x, y) => y[0].length - x[0].length);
   if (ext === 'txt') {
-    let t = await blob.text(), n = 0;
-    for (const [de, a] of lista) { n += t.split(de).length - 1; t = t.split(de).join(a); }
-    return { blob: new Blob([t], { type: MIME.txt }), n };
+    let t = await blob.text(); const h = buscarTodos(t, lista);
+    for (const [s, e, a] of h) t = t.slice(0, s) + a + t.slice(e);
+    return { blob: new Blob([t], { type: MIME.txt }), n: h.length };
   }
   const zip = await JSZip.loadAsync(blob); let total = 0;
   for (const nombre of Object.keys(zip.files)) {
