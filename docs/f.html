@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Llena tus datos · PDF Fácil</title>
+<meta name="theme-color" content="#00796B">
+<link rel="icon" href="icono-192.png">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<div class="barra"><h1>Llena tus datos</h1></div>
+<div class="contenido" id="c"><p class="gris">⏳ Cargando…</p></div>
+<script>
+'use strict';
+/* Página que abre el cliente al escanear el QR: llena sus datos y recibe un folio. */
+const DOCS = 'https://firestore.googleapis.com/v1/projects/cobros-escolares/databases/(default)/documents/partes/';
+const KEY = 'AIzaSyAfxH2gkR88iEnS4R7skcijjILEDW0x5Bc';
+const c = document.getElementById('c');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, x => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[x]));
+const sha1 = async t => [...new Uint8Array(await crypto.subtle.digest('SHA-1', new TextEncoder().encode(t)))].map(b => b.toString(16).padStart(2, '0')).join('');
+const uid = (new URLSearchParams(location.search).get('p') || '').replace(/[^a-zA-Z0-9]/g, '');
+const ALF = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const nuevoFolio = () => { const b = new Uint8Array(6); crypto.getRandomValues(b); return [...b].map(x => ALF[x % ALF.length]).join(''); };
+
+(async () => {
+  if (!uid) { c.innerHTML = '<p>Este enlace no es válido. Escanea otra vez el QR.</p>'; return; }
+  let form;
+  try {
+    const r = await fetch(DOCS + await sha1('formulario|' + uid) + '_frm00?key=' + KEY);
+    if (r.status === 404) { c.innerHTML = '<p>Este formulario ya no existe. Pide un QR nuevo.</p>'; return; }
+    form = JSON.parse((await r.json()).fields.d.stringValue);
+  } catch { c.innerHTML = '<p>No se pudo abrir. Revisa tu internet y vuelve a intentar.</p>'; return; }
+  document.title = form.nombre + ' · Llena tus datos';
+  c.innerHTML = `<div class="tarjeta suave"><h3>${esc(form.nombre)}</h3><p class="gris" style="margin:4px 0 0">Escribe tus datos tal como deben quedar en el documento. Al terminar te daremos un <b>folio</b>: muéstraselo a quien te atiende.</p></div>
+    ${form.campos.map(k => `<label class="campo"><span>${esc(k.etiqueta)}</span><input type="text" data-n="${k.n}" autocomplete="off"></label>`).join('')}
+    <label style="display:flex;gap:10px;align-items:flex-start;margin:6px 0 16px" class="gris"><input type="checkbox" id="ok" style="margin-top:3px"> Acepto que mis datos se usen para llenar este documento. Se borran de la nube cuando se crea el documento.</label>
+    <button class="btn ancho" id="enviar">Enviar mis datos</button><p id="err" style="color:#C62828"></p>`;
+  document.getElementById('enviar').onclick = async () => {
+    const err = document.getElementById('err'); err.textContent = '';
+    const valores = {}; c.querySelectorAll('[data-n]').forEach(i => { if (i.value.trim()) valores[i.dataset.n] = i.value.trim(); });
+    if (!Object.keys(valores).length) { err.textContent = 'Escribe al menos un dato'; return; }
+    if (!document.getElementById('ok').checked) { err.textContent = 'Marca la casilla para aceptar'; return; }
+    const b = document.getElementById('enviar'); b.disabled = true; b.textContent = 'Enviando…';
+    try {
+      for (let i = 0; i < 6; i++) {
+        const folio = nuevoFolio();
+        const r = await fetch(DOCS + await sha1('folio|' + uid + '|' + folio) + '_fol00?key=' + KEY + '&currentDocument.exists=false', {
+          method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ fields: { d: { stringValue: JSON.stringify({ valores, fecha: Date.now() }) } } }),
+        });
+        if (r.ok) {
+          c.innerHTML = `<div class="tarjeta listo" style="text-align:center"><h3>¡Listo! Tu folio es:</h3>
+            <div style="font-size:46px;font-weight:800;letter-spacing:6px;color:var(--verdeO);margin:14px 0">${folio}</div>
+            <p>Muéstraselo a quien te atiende para que haga tu documento.</p><p class="gris">Toma captura de pantalla para no perderlo.</p></div>
+            <div class="tarjeta"><h3>Lo que enviaste</h3>${form.campos.filter(k => valores[k.n]).map(k => `<p style="margin:6px 0"><span class="gris">${esc(k.etiqueta)}:</span><br><b>${esc(valores[k.n])}</b></p>`).join('')}</div>`;
+          return;
+        }
+        if (![400, 409, 412].includes(r.status)) throw new Error('El servidor respondió ' + r.status);
+      }
+      throw new Error('Intenta otra vez');
+    } catch (e) { err.textContent = 'No se pudo enviar: ' + e.message; b.disabled = false; b.textContent = 'Enviar mis datos'; }
+  };
+})();
+</script>
+</body>
+</html>

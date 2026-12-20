@@ -4,7 +4,7 @@
 const PROYECTO = 'cobros-escolares';
 const API_KEY = 'AIzaSyAfxH2gkR88iEnS4R7skcijjILEDW0x5Bc';
 const DOCS = `https://firestore.googleapis.com/v1/projects/${PROYECTO}/databases/(default)/documents`;
-const VERSION_WEB = '1.2 web';
+const VERSION_WEB = '1.3 web';
 
 const $ = (s, el = document) => el.querySelector(s);
 const app = $('#app');
@@ -546,7 +546,7 @@ async function vistaContratos() {
   if (!lista.length) h += '<p class="gris">Todavía no tienes plantillas.</p>';
   lista.forEach(p => {
     h += `<div class="tarjeta"><div class="renglon"><div class="num" style="font-size:11px">${esc(p.ext.toUpperCase())}</div><div class="crece"><b>${esc(p.nombre)}</b><span class="gris">${p.campos.length ? p.campos.length + ' campo(s): ' + esc(p.campos.map(c => c.etiqueta).join(', ')) : 'Sin campos todavía'}</span></div></div>
-      <div class="fila" style="margin-top:12px">${p.ext === 'pdf' ? '' : `<button class="btn" data-ll="${p.id}">Llenar</button><button class="btn borde" data-ma="${p.id}">Cambiar campos</button>`}<button class="btn borde" data-co="${p.id}">Compartir</button><button class="btn borde" data-bo="${p.id}" style="flex:0 0 auto;color:#C62828;border-color:#C62828">🗑</button></div>
+      <div class="fila" style="margin-top:12px">${p.ext === 'pdf' ? '' : `<button class="btn" data-ll="${p.id}">Llenar</button><button class="btn borde" data-ma="${p.id}">Cambiar campos</button>`}${p.ext === 'pdf' || !p.campos.length ? '' : `<button class="btn borde" data-qr="${p.id}">QR clientes</button>`}<button class="btn borde" data-co="${p.id}">Compartir</button><button class="btn borde" data-bo="${p.id}" style="flex:0 0 auto;color:#C62828;border-color:#C62828">🗑</button></div>
       ${p.ext === 'pdf' ? '<p class="gris" style="margin:8px 0 0">Las plantillas de PDF todavía no se pueden llenar en iPhone; úsala en Android o Windows.</p>' : ''}</div>`;
   });
   pantalla('Llenar contratos', h, { atras: inicio });
@@ -565,6 +565,7 @@ async function vistaContratos() {
   app.querySelectorAll('[data-ll]').forEach(b => b.onclick = () => { const p = por(b.dataset.ll); p.campos.length ? vistaLlenar(p) : vistaMarcar(p); });
   app.querySelectorAll('[data-ma]').forEach(b => b.onclick = () => vistaMarcar(por(b.dataset.ma)));
   app.querySelectorAll('[data-co]').forEach(b => b.onclick = async () => { const p = await asegurarUid(por(b.dataset.co)); compartirBlob(await empaquetar(p), 'Plantilla ' + limpiarNombre(p.nombre) + '.zip'); });
+  app.querySelectorAll('[data-qr]').forEach(b => b.onclick = () => qrClientes(por(b.dataset.qr)));
   app.querySelectorAll('[data-bo]').forEach(b => b.onclick = async () => {
     const p = por(b.dataset.bo);
     if (confirm(`¿Borrar la plantilla «${p.nombre}»? Los documentos que ya llenaste no se borran.`)) { await DB.quitar('plantillas', p.id); vistaContratos(); }
@@ -668,10 +669,11 @@ async function vistaLlenar(p0) {
   const carpetas = Carpetas.lista();
   let h = `<div class="fila" style="margin-bottom:12px"><button class="btn borde" id="reg">📊 Registro</button></div>
     <div class="tarjeta suave" id="sig">${cargando('Buscando el siguiente número…')}</div>
+    <div class="tarjeta" id="fol"><b>¿El cliente llenó sus datos con el QR?</b><div class="fila" style="margin-top:8px"><input type="text" id="folio" placeholder="Folio" autocapitalize="characters" style="flex:1"><button class="btn" id="cargarFolio" style="flex:0 0 auto">Cargar</button></div></div>
     <p class="gris">Escribe lo que quieres que diga en cada campo. Si dejas uno vacío, se queda como en el original.</p>`;
   p.campos.forEach(c => { h += `<label class="campo"><span><span class="punto" style="background:${colorCampo(c.n)}"></span>${c.n}. ${esc(c.etiqueta)}</span><input type="text" data-n="${c.n}"><small>Antes decía: ${esc(c.textos[0])}</small></label>`; });
   h += `<label class="campo"><span>Guardar en</span><select id="carpeta"><option value="">Carpeta del día (Contratos)</option>${carpetas.map(c => `<option>${esc(c)}</option>`).join('')}<option value="__nueva">+ Nueva carpeta…</option></select></label>
-    <label class="campo"><span>Nombre del documento</span><input type="text" id="nomdoc" value="${esc(p.nombre)}"><small>Se le pone el número al inicio y se guarda en la carpeta del día</small></label>
+    <label class="campo"><span>Nombre del documento</span><input type="text" id="nomdoc" value="${esc(p.nombre)}"><small>Se le pone el número al inicio y se guarda en su propia carpeta, dentro de la del día</small></label>
     <button class="btn borde ancho" id="ticket">🧾 Imprimir para que el cliente revise</button><div style="height:12px"></div>
     <button class="btn ancho" id="crear">Crear documento</button>
     <div id="res" style="margin-top:14px"></div>`;
@@ -686,6 +688,20 @@ async function vistaLlenar(p0) {
   const valores = () => { const v = {}; app.querySelectorAll('[data-n]').forEach(i => { if (i.value.trim()) v[i.dataset.n] = i.value.trim(); }); return v; };
   $('#carpeta').onchange = () => { if ($('#carpeta').value === '__nueva') { const n = (prompt('Nombre de la carpeta nueva') || '').trim(); if (n) { Carpetas.agregar(limpiarNombre(n)); const o = document.createElement('option'); o.textContent = limpiarNombre(n); $('#carpeta').insertBefore(o, $('#carpeta').lastElementChild); $('#carpeta').value = limpiarNombre(n); } else $('#carpeta').value = ''; } };
   $('#reg').onclick = () => vistaRegistro(p);
+  let folioCargado = null;
+  $('#cargarFolio').onclick = async () => {
+    const f = $('#folio').value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (f.length < 4) return aviso('Escribe el folio que le salió al cliente');
+    try {
+      const d = await fsGet('partes/' + await sha1('folio|' + p.uid + '|' + f) + '_fol00');
+      if (!d) throw new Error('No encontré el folio ' + f + ' en esta plantilla');
+      const v = JSON.parse(d.fields?.d?.stringValue || '{}').valores || {};
+      if (!Object.keys(v).length) throw new Error('El cliente no llenó ningún dato');
+      app.querySelectorAll('[data-n]').forEach(i => { i.value = v[i.dataset.n] || ''; });
+      folioCargado = f; $('#fol').innerHTML = `<b>Datos del folio ${esc(f)} cargados.</b><div class="gris">Revísalos y toca «Autorizar y crear contrato».</div>`;
+      $('#crear').textContent = 'Autorizar y crear contrato';
+    } catch (e) { aviso(e.message.includes('fetch') ? 'Sin internet' : e.message); }
+  };
   $('#ticket').onclick = () => dialogoTicket(() => { const v = valores(); return lineasTicket(p.nombre, siguiente, p.campos.map(c => [c.etiqueta, v[c.n] || ''])); });
   $('#crear').onclick = async () => {
     const vals = valores(); if (!Object.keys(vals).length) return aviso('Escribe al menos un dato');
@@ -695,13 +711,15 @@ async function vistaLlenar(p0) {
       const carpeta = $('#carpeta').value; localStorage.setItem('ultcarpeta_' + p.id, carpeta);
       let fila = null;
       try { fila = await Registro.agregar(p.uid, quienRegistra(), vals, no => `${String(no).padStart(3, '0')} - ${baseNom}.${p.ext}`); } catch { }
-      const destino = carpetaDestino(carpeta, hoy);
+      // Cada contrato en su propia carpeta, dentro de la del día
+      const destino = carpetaDestino(carpeta, hoy) + '/' + limpiarNombre((fila ? fila.archivo : `${baseNom}.${p.ext}`).replace(/\.[^.]+$/, ''));
       if (fila) try { await Registro.cambiar(p.uid, fila.id, f => ({ ...f, carpeta: destino })); } catch { }
       const cambios = p.campos.flatMap(c => vals[c.n] ? c.textos.map(t => [t, vals[c.n]]) : []);
       const { blob, n } = await llenarDocumento(p.original, p.ext, cambios);
       const a = await guardarArchivo(fila ? fila.archivo : `${baseNom}.${p.ext}`, destino, blob);
       if (fila) try { const { filas } = await Registro.leer(p.uid); await guardarArchivo(`Registro - ${limpiarNombre(p.nombre).slice(0, 60)}.xlsx`, 'Contratos/Registros', await excelRegistro(p, filas), true); } catch { }
       app.querySelectorAll('[data-n]').forEach(i => i.value = '');
+      if (folioCargado) { fetch(`${DOCS}/partes/${await sha1('folio|' + p.uid + '|' + folioCargado)}_fol00?key=${API_KEY}`, { method: 'DELETE' }).catch(() => { }); folioCargado = null; }
       $('#res').innerHTML = `<div class="tarjeta listo"><h3>${fila ? `¡Listo! Contrato No. ${fila.no} (${n} cambio(s))` : `¡Listo! Se hicieron ${n} cambio(s).`}</h3>
         ${fila ? '' : '<p style="color:#E65100">Sin internet: no se agregó al registro ni al Excel.</p>'}
         ${n === 0 ? '<p style="color:#C62828">No encontré los datos marcados en el documento. Revisa los campos con «Cambiar campos».</p>' : ''}
@@ -713,7 +731,7 @@ async function vistaLlenar(p0) {
       $('#res').scrollIntoView({ behavior: 'smooth' });
       buscar();
     } catch (e) { aviso('No se pudo crear: ' + e.message); }
-    b.disabled = false; b.textContent = 'Crear documento';
+    b.disabled = false; b.textContent = folioCargado ? 'Autorizar y crear contrato' : 'Crear documento';
   };
 }
 
@@ -767,3 +785,27 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
   }
   else vistaEntrar();
 })();
+
+// ---- QR para que el cliente llene sus datos (le da un folio) ----
+async function qrClientes(p0) {
+  const p = await asegurarUid(p0);
+  const m = modal(`<h2>QR para clientes</h2><p class="gris">El cliente escanea el QR, escribe sus datos y le sale un FOLIO. Tú lo escribes en «Llenar» y se llenan los campos.</p><div id="qrz" style="text-align:center">${cargando('Preparando…')}</div>
+    <div class="fila" style="margin-top:12px"><button class="btn" id="qG" disabled>Guardar y compartir</button><button class="btn borde" id="qC">Cerrar</button></div>`);
+  $('#qC', m).onclick = () => m.remove();
+  try {
+    const d = { nombre: p.nombre, de: quienRegistra(), fecha: Date.now(), campos: p.campos.map(c => ({ n: c.n, etiqueta: c.etiqueta })) };
+    const r = await fsPatch('partes/' + await sha1('formulario|' + p.uid) + '_frm00', { d: S(JSON.stringify(d)) });
+    if (!r.ok) throw new Error('No se pudo publicar (' + r.status + ')');
+    await cargarScript('lib/qrcode.js');
+    const url = location.href.replace(/[^/]*$/, '') + 'f.html?p=' + p.uid;
+    const q = qrcode(0, 'Q'); q.addData(url); q.make();
+    const n = q.getModuleCount(), cel = Math.floor(900 / (n + 8)), cv = document.createElement('canvas'); cv.width = cel * (n + 8); cv.height = cv.width + cel * 6;
+    const x = cv.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, cv.width, cv.height); x.fillStyle = '#004D40';
+    for (let i = 0; i < n; i++) for (let k = 0; k < n; k++) if (q.isDark(i, k)) x.fillRect((k + 4) * cel, (i + 4) * cel, cel, cel);
+    x.font = `bold ${cel * 3}px -apple-system, sans-serif`; x.textAlign = 'center'; x.fillText('Escanea y llena tus datos', cv.width / 2, cv.width + cel * 2.5);
+    const blob = await new Promise(ok => cv.toBlob(ok, 'image/png'));
+    $('#qrz', m).innerHTML = `<img src="${URL.createObjectURL(blob)}" style="width:80%;max-width:340px">`;
+    $('#qG', m).disabled = false;
+    $('#qG', m).onclick = async () => { const a = await guardarArchivo(`QR clientes - ${limpiarNombre(p.nombre).slice(0, 50)}.png`, 'Contratos/QR', blob, true); compartirBlob(a.blob, a.nombre); };
+  } catch (e) { $('#qrz', m).innerHTML = `<p style="color:#C62828">${esc(e.message.includes('fetch') ? 'Sin internet' : e.message)}</p>`; }
+}
