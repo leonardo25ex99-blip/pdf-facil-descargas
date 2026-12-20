@@ -4,7 +4,7 @@
 const PROYECTO = 'cobros-escolares';
 const API_KEY = 'AIzaSyAfxH2gkR88iEnS4R7skcijjILEDW0x5Bc';
 const DOCS = `https://firestore.googleapis.com/v1/projects/${PROYECTO}/databases/(default)/documents`;
-const VERSION_WEB = '1.1 web';
+const VERSION_WEB = '1.2 web';
 
 const $ = (s, el = document) => el.querySelector(s);
 const app = $('#app');
@@ -463,15 +463,21 @@ function vistaRestablecer(telIni) {
 function inicio() {
   const p = Perfil.get(); if (!p) return vistaEntrar();
   const est = estadoLicencia(p);
-  const herr = (id, letra, color, t, d) => `<div class="tarjeta herr" data-h="${id}"><div class="ic" style="background:${color}">${letra}</div><div><h3>${t}</h3><div class="gris">${d}</div></div></div>`;
   let cuerpo = '';
   if (est !== 'ok') cuerpo += `<div class="tarjeta" style="border-color:#E65100"><h3>${est === 'vencida' ? 'Tu licencia venció' : est === 'revocada' ? 'Tu cuenta está desactivada' : 'Tu solicitud está en espera'}</h3><p class="gris">${est === 'sin' ? 'Cuando te autoricen se abren todas las herramientas. ' : ''}Por ahora solo puedes ver tus archivos y abrir PDF.</p><button class="btn borde ancho" id="revisar">Ya me activaron: revisar</button></div>`;
-  else cuerpo += herr('contratos', 'L', '#00796B', 'Llenar contratos', 'Marca los datos que cambian y llénalos rápido (Word, Excel, PowerPoint)');
-  cuerpo += herr('archivos', 'M', '#00695C', 'Mis archivos', 'Todo lo que has guardado, con carpetas');
-  cuerpo += herr('verpdf', 'V', '#00897B', 'Ver PDF', 'Abre un PDF o documento del iPhone');
+  cuerpo += '<div class="rejilla">' + HERRAMIENTAS.map(([id, ic, color, t, d, fn]) => {
+    const libre = est === 'ok' || id === 'VER' || id === 'MIS_ARCHIVOS';
+    const pronto = !fn;
+    return `<div class="herr2 ${!libre || pronto ? 'apagada' : ''}" data-h="${id}"><div class="ic" style="background:${color}">${ic}</div><b>${t}</b><span>${pronto ? 'Pronto en iPhone · úsala en Android o Windows' : !libre ? 'Necesita licencia' : d}</span></div>`;
+  }).join('') + '</div>';
   cuerpo += `<p class="gris" style="text-align:center;margin-top:24px">${esc(p.nombre || p.telefono)} · <a href="#" id="cuenta" style="color:var(--verde)">Mi cuenta</a><br>PDF Fácil para iPhone · ${VERSION_WEB}</p>`;
   pantalla('PDF Fácil', cuerpo);
-  app.querySelectorAll('[data-h]').forEach(el => el.onclick = () => ({ contratos: vistaContratos, archivos: () => vistaArchivos(''), verpdf: verPdf })[el.dataset.h]());
+  app.querySelectorAll('[data-h]').forEach(el => el.onclick = () => {
+    const h = HERRAMIENTAS.find(x => x[0] === el.dataset.h);
+    if (!h[5]) return aviso('Esta herramienta todavía no está en iPhone. Úsala en Android o Windows.');
+    if (el.classList.contains('apagada')) return aviso('Necesitas tu licencia activa');
+    h[5]();
+  });
   $('#cuenta').onclick = e => { e.preventDefault(); vistaCuenta(); };
   if ($('#revisar')) $('#revisar').onclick = async () => { await refrescarCuenta(); if (!Perfil.get()) return vistaEntrar(); estadoLicencia(Perfil.get()) === 'ok' ? (aviso('¡Listo! Ya tienes tu licencia'), inicio()) : aviso('Todavía no te activan'); };
 }
