@@ -71,6 +71,13 @@ const nuevoFolio = () => { const b = new Uint8Array(6); crypto.getRandomValues(b
           body: JSON.stringify({ fields: { d: { stringValue: JSON.stringify({ valores, fecha: Date.now() }) } } }),
         });
         if (r.ok) {
+          // Estatus inicial: así el cliente ya puede consultar su folio desde ahora
+          try {
+            await fetch(DOCS + await sha1('estatus|' + uid + '|' + folio) + '_est00?key=' + KEY + '&currentDocument.exists=false', {
+              method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ fields: { d: { stringValue: JSON.stringify({ estatus: 'Datos recibidos', fecha: Date.now(), tramite: form.nombre || '' }) } } }),
+            });
+          } catch {}
           c.innerHTML = `<div class="tarjeta listo" style="text-align:center"><h3>¡Listo! Tu folio es:</h3>
             <div style="font-size:46px;font-weight:800;letter-spacing:6px;color:var(--verdeO);margin:14px 0">${folio}</div>
             <p>Muéstraselo a quien te atiende para que haga tu documento.</p><p class="gris">Toma captura de pantalla para no perderlo.</p></div>
