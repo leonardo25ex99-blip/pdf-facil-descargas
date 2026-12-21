@@ -43,7 +43,7 @@ async function verArchivo() {
   try {
     const partes = [];
     for (let i = 0; i < sol.archivo.partes; i++) {
-      const p = await leer(base + '_ar' + String(i).padStart(2, '0'));
+      const p = await leer(base + '_arc' + String(i).padStart(2, '0'));
       partes.push(p.b);
     }
     const bin = atob(partes.join(''));
