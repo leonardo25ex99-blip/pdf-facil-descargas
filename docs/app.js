@@ -161,12 +161,25 @@ const patron = de => new RegExp(de.trim().split(/\s+/).filter(Boolean).map(escRe
 
 // Busca todos los datos en el texto ORIGINAL de una vez (largos primero, sin encimarse) y reemplaza de derecha a izquierda:
 // así un valor nuevo nunca se vuelve a reemplazar.
+// Un dato «solo ahí» guarda lo que tiene alrededor: texto␁antes␁después
+const solo = x => String(x).split('\u0001')[0];
+const compacto = s => s.replace(/[^\p{L}\p{N}]/gu, '');
+function coincide(x, todo, s, e) {
+  const p = String(x).split('\u0001'); if (p.length < 3) return true;
+  const ini = s <= 0 ? 0 : todo.lastIndexOf('\n', s - 1) + 1; let fin = todo.indexOf('\n', e); if (fin < 0) fin = todo.length;
+  const aA = p[1].charAt(0) === '\u0002', aD = p[2].endsWith('\u0002');
+  const a = compacto(p[1]), d = compacto(p[2]), an = compacto(todo.slice(ini, s)), de = compacto(todo.slice(e, fin));
+  if (aA) { if (an !== a) return false; } else { const x1 = a.slice(-15), y1 = an.slice(-15); if (x1.length <= y1.length ? !y1.endsWith(x1) : !x1.endsWith(y1)) return false; }
+  if (aD) { if (de !== d) return false; } else { const x2 = d.slice(0, 15), y2 = de.slice(0, 15); if (x2.length <= y2.length ? !y2.startsWith(x2) : !x2.startsWith(y2)) return false; }
+  return true;
+}
+let HALLADOS = new Set();
 function buscarTodos(todo, cambios) {
   const el = [];
   for (const [de, a] of cambios) {
-    if (!de.trim()) continue;
-    const re = patron(de); re.lastIndex = 0; let m;
-    while ((m = re.exec(todo))) { const s = m.index, e = s + m[0].length; if (!m[0].length) { re.lastIndex++; continue; } if (!el.some(x => s < x[1] && e > x[0])) el.push([s, e, a]); }
+    const base = solo(de); if (!base.trim()) continue;
+    const re = patron(base); re.lastIndex = 0; let m;
+    while ((m = re.exec(todo))) { const s = m.index, e = s + m[0].length; if (!m[0].length) { re.lastIndex++; continue; } if (!coincide(de, todo, s, e)) continue; if (!el.some(x => s < x[1] && e > x[0])) { el.push([s, e, a]); HALLADOS.add(de); } }
   }
   return el.sort((x, y) => y[0] - x[0]);
 }
@@ -186,7 +199,14 @@ function reemplazarEnParrafo(nodos, cambios) {
   return hall.length;
 }
 async function llenarDocumento(blob, ext, cambios) {
-  const lista = cambios.filter(c => c[0]).sort((x, y) => y[0].length - x[0].length);
+  HALLADOS = new Set();
+  const r = await llenarDocumento0(blob, ext, cambios);
+  // Si un dato «solo ahí» no se encontró, se cambia en todos lados como antes
+  if (!cambios.some(c => String(c[0]).includes('\u0001') && !HALLADOS.has(c[0]))) return r;
+  return llenarDocumento0(blob, ext, cambios.map(c => HALLADOS.has(c[0]) ? c : [solo(c[0]), c[1]]));
+}
+async function llenarDocumento0(blob, ext, cambios) {
+  const lista = cambios.filter(c => solo(c[0])).sort((x, y) => solo(y[0]).length - solo(x[0]).length);
   if (ext === 'txt') {
     let t = await blob.text(); const h = buscarTodos(t, lista);
     for (const [s, e, a] of h) t = t.slice(0, s) + a + t.slice(e);
@@ -590,7 +610,7 @@ async function vistaMarcar(p) {
     <div class="selbar oculto" id="selbar"><div class="t" id="seltxt"></div><button class="btn" id="marcar" style="min-height:40px;padding:8px 14px">Marcar como campo</button></div>`,
     { atras: vistaContratos });
   const pintarLista = () => {
-    $('#lista').innerHTML = `<details ${campos.length <= 3 ? 'open' : ''} style="margin-bottom:10px"><summary style="font-size:18px">Campos (${campos.length})</summary><div style="margin-top:8px">` + (campos.length ? campos.map(c => `<div class="tarjeta renglon" style="padding:10px 12px;margin-bottom:8px"><span class="punto" style="background:${colorCampo(c.n)}"></span><div class="crece"><b>${c.n}. ${esc(c.etiqueta)}</b><span class="gris">«${esc(c.textos.join('» · «'))}»</span></div><button class="chip" data-q="${c.n}">Quitar</button></div>`).join('') : '<p class="gris">Todavía no marcas ningún dato.</p>') + '</div></details>';
+    $('#lista').innerHTML = `<details ${campos.length <= 3 ? 'open' : ''} style="margin-bottom:10px"><summary style="font-size:18px">Campos (${campos.length})</summary><div style="margin-top:8px">` + (campos.length ? campos.map(c => `<div class="tarjeta renglon" style="padding:10px 12px;margin-bottom:8px"><span class="punto" style="background:${colorCampo(c.n)}"></span><div class="crece"><b>${c.n}. ${esc(c.etiqueta)}</b><span class="gris">«${esc(c.textos.map(solo).join('» · «'))}»</span></div><button class="chip" data-q="${c.n}">Quitar</button></div>`).join('') : '<p class="gris">Todavía no marcas ningún dato.</p>') + '</div></details>';
     $('#lista').querySelectorAll('[data-q]').forEach(b => b.onclick = () => { campos = campos.filter(c => c.n !== +b.dataset.q).map((c, i) => ({ ...c, n: i + 1 })); pintarLista(); resaltar(); });
   };
   const cont = $('#vista');
@@ -616,9 +636,10 @@ async function vistaMarcar(p) {
     const pos = k => { let lo = 0, hi = nodos.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (nodos[m].i <= k) lo = m; else hi = m - 1; } return nodos[lo]; };
     for (const c of campos) {
       const rs = [];
-      for (const t of c.textos) {
-        const re = patron(t); let m;
+      for (const t0 of c.textos) {
+        const re = patron(solo(t0)); let m;
         while ((m = re.exec(todo))) {
+          if (m[0].length && !coincide(t0, todo, m.index, m.index + m[0].length)) continue;
           const a = pos(m.index), b = pos(m.index + m[0].length - 1);
           const r = new Range(); r.setStart(a.n, m.index - a.i); r.setEnd(b.n, m.index + m[0].length - b.i); rs.push(r);
           if (!m[0].length) break;
@@ -681,7 +702,7 @@ async function vistaLlenar(p0) {
       <div style="display:flex;gap:6px;align-items:center"><input type="text" data-n="${c.n}" style="flex:1">
       <button class="marca ok" data-ok="${c.n}" title="Correcto">✓</button><button class="marca mal" data-mal="${c.n}" title="Está mal">✗</button></div>
       <input type="text" data-nota="${c.n}" placeholder="¿Qué está mal? (opcional)" style="display:none;margin-top:6px;color:#C62828">
-      <small>Antes decía: ${esc(c.textos[0])}</small></div>`; });
+      <small>Antes decía: ${esc(solo(c.textos[0]))}</small></div>`; });
   h += `<div id="pendCaja" class="tarjeta" style="display:none;background:#FFEBEE"><b style="color:#C62828">Hay datos marcados con ✗</b>
       <p class="gris">Déjalo pendiente: se guarda con su folio y cuando el cliente regrese con la papelería correcta lo buscas en «Pendientes» o con el folio y sigues donde te quedaste.</p>
       <input type="text" id="notaGen" placeholder="¿Qué papelería falta? (opcional)" style="width:100%"><div style="height:8px"></div>
