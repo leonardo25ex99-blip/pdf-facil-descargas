@@ -21,6 +21,26 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, x => ({ '&': '&amp;', '<': 
 const sha1 = async t => [...new Uint8Array(await crypto.subtle.digest('SHA-1', new TextEncoder().encode(t)))].map(b => b.toString(16).padStart(2, '0')).join('');
 const uid = (new URLSearchParams(location.search).get('p') || '').replace(/[^a-zA-Z0-9]/g, '');
 const ALF = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const fmtFecha = ms => new Date(ms).toLocaleString('es-MX', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+/* Consulta del estatus del trámite con el folio (lo pone la oficina en «Seguimiento de trámites»). */
+const cajaEstatus = (folio = '') => `<div class="tarjeta suave"><h3>¿Ya tienes folio? Consulta tu trámite</h3>
+  <div style="display:flex;gap:8px;margin-top:8px"><input id="folEst" type="text" placeholder="Tu folio" value="${esc(folio)}" autocomplete="off" style="flex:1;text-transform:uppercase">
+  <button class="btn" id="verEst">Consultar</button></div><div id="resEst" style="margin-top:10px"></div></div>`;
+const activarEstatus = () => {
+  const b = document.getElementById('verEst'); if (!b) return;
+  b.onclick = async () => {
+    const r = document.getElementById('resEst');
+    const f = document.getElementById('folEst').value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (f.length < 4) { r.innerHTML = '<p style="color:#C62828">Escribe tu folio completo</p>'; return; }
+    r.innerHTML = '<p class="gris">Consultando…</p>';
+    try {
+      const x = await fetch(DOCS + await sha1('estatus|' + uid + '|' + f) + '_est00?key=' + KEY);
+      if (x.status === 404) { r.innerHTML = '<p>Todavía no hay estatus para el folio <b>' + esc(f) + '</b>. Si ya entregaste tus papeles, vuelve a consultar más tarde.</p>'; return; }
+      const d = JSON.parse((await x.json()).fields.d.stringValue);
+      r.innerHTML = `<p class="gris" style="margin:0">Folio ${esc(f)}</p><div style="font-size:24px;font-weight:800;color:var(--verdeO);margin:6px 0">${esc(d.estatus)}</div><p class="gris" style="margin:0">Actualizado: ${fmtFecha(d.fecha)}</p>`;
+    } catch { r.innerHTML = '<p style="color:#C62828">No se pudo consultar. Revisa tu internet.</p>'; }
+  };
+};
 const nuevoFolio = () => { const b = new Uint8Array(6); crypto.getRandomValues(b); return [...b].map(x => ALF[x % ALF.length]).join(''); };
 
 (async () => {
@@ -35,7 +55,8 @@ const nuevoFolio = () => { const b = new Uint8Array(6); crypto.getRandomValues(b
   c.innerHTML = `<div class="tarjeta suave"><h3>${esc(form.nombre)}</h3><p class="gris" style="margin:4px 0 0">Escribe tus datos tal como deben quedar en el documento. Al terminar te daremos un <b>folio</b>: muéstraselo a quien te atiende.</p></div>
     ${form.campos.map(k => `<label class="campo"><span>${esc(k.etiqueta)}</span><input type="text" data-n="${k.n}" autocomplete="off"></label>`).join('')}
     <label style="display:flex;gap:10px;align-items:flex-start;margin:6px 0 16px" class="gris"><input type="checkbox" id="ok" style="margin-top:3px"> Acepto que mis datos se usen para llenar este documento. Se borran de la nube cuando se crea el documento.</label>
-    <button class="btn ancho" id="enviar">Enviar mis datos</button><p id="err" style="color:#C62828"></p>`;
+    <button class="btn ancho" id="enviar">Enviar mis datos</button><p id="err" style="color:#C62828"></p>` + cajaEstatus();
+  activarEstatus();
   document.getElementById('enviar').onclick = async () => {
     const err = document.getElementById('err'); err.textContent = '';
     const valores = {}; c.querySelectorAll('[data-n]').forEach(i => { if (i.value.trim()) valores[i.dataset.n] = i.value.trim(); });
@@ -53,7 +74,8 @@ const nuevoFolio = () => { const b = new Uint8Array(6); crypto.getRandomValues(b
           c.innerHTML = `<div class="tarjeta listo" style="text-align:center"><h3>¡Listo! Tu folio es:</h3>
             <div style="font-size:46px;font-weight:800;letter-spacing:6px;color:var(--verdeO);margin:14px 0">${folio}</div>
             <p>Muéstraselo a quien te atiende para que haga tu documento.</p><p class="gris">Toma captura de pantalla para no perderlo.</p></div>
-            <div class="tarjeta"><h3>Lo que enviaste</h3>${form.campos.filter(k => valores[k.n]).map(k => `<p style="margin:6px 0"><span class="gris">${esc(k.etiqueta)}:</span><br><b>${esc(valores[k.n])}</b></p>`).join('')}</div>`;
+            <div class="tarjeta"><h3>Lo que enviaste</h3>${form.campos.filter(k => valores[k.n]).map(k => `<p style="margin:6px 0"><span class="gris">${esc(k.etiqueta)}:</span><br><b>${esc(valores[k.n])}</b></p>`).join('')}</div>` + cajaEstatus(folio);
+          activarEstatus();
           return;
         }
         if (![400, 409, 412].includes(r.status)) throw new Error('El servidor respondió ' + r.status);
