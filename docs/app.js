@@ -374,7 +374,7 @@ function vistaEntrar() {
   pantalla('PDF Fácil', `
     <div class="tarjeta suave"><h3>Entra con tu cuenta</h3>
     <p class="gris">Usa el mismo número de WhatsApp y contraseña que en tu celular Android o en Windows. Tu licencia es la de tu número.</p></div>
-    <label class="campo"><span>WhatsApp (10 dígitos)</span><input type="tel" id="tel" inputmode="numeric" autocomplete="username" placeholder="8112345678"></label>
+    <label class="campo"><span>WhatsApp (10 dígitos)</span><input type="tel" id="tel" inputmode="numeric" maxlength="10" autocomplete="username" placeholder="8112345678" oninput="this.value=this.value.replace(/\\D/g,'').slice(0,10)"></label>
     <label class="campo"><span>Contraseña</span><input type="password" id="clave" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
     <label style="display:flex;gap:8px;align-items:center;margin:-6px 0 14px" class="gris"><input type="checkbox" id="ver"> Ver contraseña</label>
     <button class="btn ancho" id="entrar">Entrar</button>
@@ -410,16 +410,16 @@ async function idEquipoWeb(tel) {
 function vistaRegistrarme(telIni) {
   pantalla('Registrarme', `
     <div class="tarjeta suave"><p style="margin:0">Llena tus datos y crea tu contraseña. Te llega la autorización por WhatsApp; mientras tanto puedes entrar, pero las herramientas se abren cuando te activen.</p></div>
-    <label class="campo"><span>Nombre completo</span><input type="text" id="rNom" autocomplete="name"></label>
-    <label class="campo"><span>WhatsApp (10 dígitos)</span><input type="tel" id="rTel" inputmode="numeric" value="${esc(digitos(telIni))}" autocomplete="tel"></label>
-    <label class="campo"><span>Correo electrónico</span><input type="email" id="rCor" autocomplete="email" autocapitalize="off"></label>
+    <label class="campo"><span>Nombre completo</span><input type="text" id="rNom" autocomplete="name" autocapitalize="characters" style="text-transform:uppercase" oninput="this.value=this.value.toUpperCase()"></label>
+    <label class="campo"><span>WhatsApp (10 dígitos)</span><input type="tel" id="rTel" inputmode="numeric" maxlength="10" value="${esc(digitos(telIni))}" autocomplete="tel" oninput="this.value=this.value.replace(/\\D/g,'').slice(0,10)"></label>
+    <label class="campo"><span>Correo electrónico</span><input type="email" id="rCor" autocomplete="email" autocapitalize="characters" style="text-transform:uppercase" oninput="this.value=this.value.toUpperCase()"></label>
     <label class="campo"><span>Dependencia o lugar donde trabajas</span><input type="text" id="rDep" placeholder="ej. CFE"></label>
     <label class="campo"><span>Contraseña (mínimo 4)</span><input type="password" id="rC1" autocomplete="new-password" autocapitalize="off"></label>
     <label class="campo"><span>Escríbela otra vez</span><input type="password" id="rC2" autocomplete="new-password" autocapitalize="off"></label>
     <button class="btn ancho" id="rOk">Mandar solicitud</button>
     <p id="err" style="color:#C62828"></p>`, { atras: vistaEntrar });
   $('#rOk').onclick = async () => {
-    const nombre = $('#rNom').value.trim(), tel = digitos($('#rTel').value), correo = $('#rCor').value.trim().toLowerCase(), dep = $('#rDep').value.trim().toUpperCase(), c1 = $('#rC1').value;
+    const nombre = $('#rNom').value.trim().toUpperCase(), tel = digitos($('#rTel').value), correo = $('#rCor').value.trim().toLowerCase(), dep = $('#rDep').value.trim().toUpperCase(), c1 = $('#rC1').value;
     const err = $('#err'); err.textContent = '';
     if (nombre.length < 3) return err.textContent = 'Escribe tu nombre completo';
     if (tel.length < 10) return err.textContent = 'Escribe tu WhatsApp de 10 dígitos';
@@ -447,7 +447,7 @@ function vistaRegistrarme(telIni) {
 function vistaRestablecer(telIni) {
   pantalla('Restablecer contraseña', `
     <div class="tarjeta suave"><p style="margin:0">1. Pide el restablecimiento.<br>2. Te mandan un código de 6 números por WhatsApp.<br>3. Escribe el código y tu contraseña nueva.</p></div>
-    <label class="campo"><span>WhatsApp (10 dígitos)</span><input type="tel" id="tel" inputmode="numeric" value="${esc(digitos(telIni))}"></label>
+    <label class="campo"><span>WhatsApp (10 dígitos)</span><input type="tel" id="tel" inputmode="numeric" maxlength="10" value="${esc(digitos(telIni))}" oninput="this.value=this.value.replace(/\\D/g,'').slice(0,10)"></label>
     <button class="btn borde ancho" id="pedir">Pedir restablecer</button>
     <hr style="margin:20px 0;border:none;border-top:1px solid var(--linea)">
     <label class="campo"><span>Código que te mandaron</span><input type="text" id="cod" inputmode="numeric" maxlength="6"></label>
