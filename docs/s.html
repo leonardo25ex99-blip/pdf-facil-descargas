@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>¿Cómo va mi trámite? · PDF Fácil</title>
+<meta name="theme-color" content="#00796B">
+<link rel="icon" href="icono-192.png">
+<link rel="stylesheet" href="estilo.css">
+<style>
+.paso { display:flex; gap:14px; padding:0 0 22px; position:relative; }
+.paso:not(:last-child)::before { content:''; position:absolute; left:17px; top:36px; bottom:0; width:2px; background:var(--linea); }
+.paso.hecho:not(:last-child)::before { background:#2E7D32; }
+.paso i { flex:none; width:36px; height:36px; border-radius:18px; display:flex; align-items:center; justify-content:center; font-style:normal; font-weight:700; background:#fff; border:2px solid #AAB4B2; color:var(--gris); }
+.paso.hecho i { background:#2E7D32; border-color:#2E7D32; color:#fff; }
+.paso.va i { background:#FFF3E0; border-color:#E65100; color:#E65100; }
+.paso div { padding-top:7px; }
+.paso.falta div { color:var(--gris); }
+</style>
+</head>
+<body>
+<div class="barra"><h1>¿Cómo va mi trámite?</h1></div>
+<div class="contenido"><div class="tarjeta suave"><label for="fol"><b>Tu folio</b></label><div style="display:flex;gap:8px;margin-top:8px"><input id="fol" type="text" autocomplete="off" autocapitalize="characters" style="flex:1;text-transform:uppercase"><button class="btn" id="ver">Consultar</button></div></div><div id="res" aria-live="polite"></div></div>
+<script>
+'use strict';
+/* Lo que ve el interesado con su folio: los pasos y en cuál va. No trae datos personales. */
+const DOCS = 'https://firestore.googleapis.com/v1/projects/cobros-escolares/databases/(default)/documents/partes/';
+const KEY = 'AIzaSyAfxH2gkR88iEnS4R7skcijjILEDW0x5Bc';
+const $ = i => document.getElementById(i), esc = s => String(s ?? '').replace(/[&<>"']/g, x => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[x]));
+const sha1 = async t => [...new Uint8Array(await crypto.subtle.digest('SHA-1', new TextEncoder().encode(t)))].map(b => b.toString(16).padStart(2, '0')).join('');
+async function ver() {
+  const f = $('fol').value.toUpperCase().replace(/[^A-Z0-9]/g, ''), r = $('res');
+  if (f.length !== 10) { r.innerHTML = '<p style="color:#C62828">El folio tiene 10 letras y números. Revísalo.</p>'; return; }
+  r.innerHTML = '<p class="gris">Consultando…</p>';
+  try {
+    const x = await fetch(DOCS + await sha1('papelcliente|' + f) + '_pac00?key=' + KEY, { cache: 'no-store' });
+    if (x.status === 404) { r.innerHTML = '<p>No encontré ese folio. Revisa que esté bien escrito.</p>'; return; }
+    if (!x.ok) throw 0;
+    const d = JSON.parse((await x.json()).fields.d.stringValue), fin = d.paso >= d.pasos.length;
+    r.innerHTML = `<div class="tarjeta"><h3>${esc(d.tramite)}</h3><p style="font-size:21px;font-weight:800;color:${fin ? '#2E7D32' : '#BF4600'};margin:4px 0 2px">${fin ? 'Terminado' : 'En proceso: ' + esc(d.pasos[d.paso])}</p><p class="gris" style="margin:0 0 18px">Último movimiento: ${new Date(d.fecha).toLocaleString('es-MX', { day: '2-digit', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</p>
+      ${d.nota ? `<p style="background:#FFF3E0;border-radius:10px;padding:12px;margin:0 0 18px"><b>Te piden:</b> ${esc(d.nota)}</p>` : ''}
+      ${d.pasos.map((p, i) => `<div class="paso ${i < d.paso ? 'hecho' : i === d.paso ? 'va' : 'falta'}"><i>${i < d.paso ? '✓' : i + 1}</i><div>${i === d.paso ? '<b>' + esc(p) + '</b>' : esc(p)}</div></div>`).join('')}</div><button class="btn borde ancho" id="otra">Actualizar</button>`;
+    $('otra').onclick = ver;
+  } catch { r.innerHTML = '<p style="color:#C62828">No se pudo consultar. Revisa tu internet y vuelve a intentar.</p>'; }
+}
+$('ver').onclick = ver; $('fol').onkeydown = e => { if (e.key === 'Enter') ver(); };
+const f = new URLSearchParams(location.search).get('f'); if (f) { $('fol').value = f; ver(); }
+</script>
+</body>
+</html>
