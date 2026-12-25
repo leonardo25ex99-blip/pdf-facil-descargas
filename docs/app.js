@@ -4,7 +4,7 @@
 const PROYECTO = 'cobros-escolares';
 const API_KEY = 'AIzaSyAfxH2gkR88iEnS4R7skcijjILEDW0x5Bc';
 const DOCS = `https://firestore.googleapis.com/v1/projects/${PROYECTO}/databases/(default)/documents`;
-const VERSION_WEB = '1.6 web';
+const VERSION_WEB = '1.7 web';
 
 const $ = (s, el = document) => el.querySelector(s);
 const app = $('#app');

@@ -15,7 +15,7 @@ async function libVer() {
 async function abrirPdfLib(file) {
   const { PDFDocument } = await libPdf();
   try { return await PDFDocument.load(await file.arrayBuffer(), { ignoreEncryption: false }); }
-  catch (e) { if (/encrypt/i.test(e.message)) throw new Error('Ese PDF tiene contraseña. Quítasela primero en Android o Windows (Desbloquear PDF).'); throw new Error('No se pudo leer el PDF'); }
+  catch (e) { if (/encrypt/i.test(e.message)) throw new Error('Ese PDF tiene contraseña. Quítasela primero con «Desbloquear PDF».'); throw new Error('No se pudo leer el PDF'); }
 }
 async function abrirPdfJs(file) { const pj = await libVer(); return pj.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise; }
 const baseNombre = f => (f.name || 'documento').replace(/\.[^.]+$/, '');
@@ -206,12 +206,18 @@ function aJpeg(file, maxLado = 2200, calidad = 0.85, ajustar) {
     im.onload = () => {
       const s = Math.min(1, maxLado / Math.max(im.naturalWidth, im.naturalHeight));
       const c = document.createElement('canvas'); c.width = Math.round(im.naturalWidth * s); c.height = Math.round(im.naturalHeight * s);
-      const x = c.getContext('2d'); if (ajustar) x.filter = ajustar; x.drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(u);
+      const x = c.getContext('2d'); x.drawImage(im, 0, 0, c.width, c.height); if (ajustar) x.putImageData(ajustar(x.getImageData(0, 0, c.width, c.height)), 0, 0); URL.revokeObjectURL(u);
       c.toBlob(async b => ok({ bytes: new Uint8Array(await b.arrayBuffer()), w: c.width, h: c.height, blob: b }), 'image/jpeg', calidad);
     };
     im.onerror = () => { URL.revokeObjectURL(u); mal(new Error('No se pudo abrir la imagen ' + file.name)); };
     im.src = u;
   });
+}
+// Más contraste para que se lea mejor (con píxeles, porque Safari no trae los filtros de imagen)
+function contrasteDocumento(im) {
+  const p = im.data, t = new Uint8ClampedArray(256); for (let i = 0; i < 256; i++) t[i] = ((i - 128) * 1.35 + 128) * 1.08;
+  for (let i = 0; i < p.length; i += 4) { p[i] = t[p[i]]; p[i + 1] = t[p[i + 1]]; p[i + 2] = t[p[i + 2]]; }
+  return im;
 }
 function hImagenes(titulo = 'Imagen a PDF', desc = 'Elige una o varias fotos; cada una queda en su hoja.', camara = false) {
   let fotos = [];
@@ -221,34 +227,13 @@ function hImagenes(titulo = 'Imagen a PDF', desc = 'Elige una o varias fotos; ca
       <div class="minis" style="margin-top:12px">${fotos.map((f, i) => `<div class="mini"><img src="${URL.createObjectURL(f)}"><span>${i + 1} ✕</span></div>`).join('')}</div>
       ${camara ? '<label style="display:flex;gap:8px;align-items:center;margin:10px 0" class="gris"><input type="checkbox" id="mejor" checked> Mejorar contraste (para documentos)</label>' : ''}
       <button class="btn ancho" id="ir" ${fotos.length ? '' : 'disabled'}>Crear PDF${fotos.length ? ' (' + fotos.length + ' hoja' + (fotos.length > 1 ? 's' : '') + ')' : ''}</button>`, { atras: inicio });
-    $('#cam').onclick = async () => { const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.capture = 'environment'; i.onchange = () => { fotos = fotos.concat([...i.files]); pintar(); }; i.click(); };
+    $('#cam').onclick = async () => { const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.capture = 'environment'; i.onchange = async () => { let fs = [...i.files]; if (camara) fs = await Promise.all(fs.map(async f => { try { return new File([await lienzoABlob(recortarSolo(await fotoALienzo(f)))], 'hoja.jpg', { type: 'image/jpeg' }); } catch { return f; } })); fotos = fotos.concat(fs); pintar(); }; i.click(); };
     $('#gal').onclick = async () => { fotos = fotos.concat(await elegirArchivo('image/*', true)); pintar(); };
     app.querySelectorAll('.mini').forEach((el, i) => el.onclick = () => { fotos.splice(i, 1); pintar(); });
     $('#ir').onclick = () => trabajando($('#ir'), 'Creando PDF…', async () => {
       let fs = fotos;
-      if ($('#mejor')?.checked) fs = await Promise.all(fotos.map(async f => new File([(await aJpeg(f, 2400, 0.85, 'contrast(1.35) brightness(1.08) saturate(0.9)')).blob], f.name + '.jpg', { type: 'image/jpeg' })));
+      if ($('#mejor')?.checked) fs = await Promise.all(fotos.map(async f => new File([(await aJpeg(f, 2400, 0.85, contrasteDocumento)).blob], f.name + '.jpg', { type: 'image/jpeg' })));
       await resultado(titulo, [[`${titulo === 'Imagen a PDF' ? 'Imágenes' : 'Escaneo'} ${hoyCarpeta(Date.now())}.pdf`, pdfBlob(await imagenesAPdf(fs))]], () => hImagenes(titulo, desc, camara));
-    });
-  };
-  pintar();
-}
-function hIne() {
-  const f = {};
-  const pintar = () => {
-    pantalla('INE y documentos', `<div class="tarjeta suave"><p style="margin:0">Toma foto del frente y de la vuelta. Quedan en una sola hoja carta, al tamaño real de la credencial.</p></div>
-      ${['frente', 'vuelta'].map(k => `<div class="tarjeta"><h3>${k === 'frente' ? 'Frente' : 'Vuelta'}</h3>${f[k] ? `<img src="${URL.createObjectURL(f[k])}" style="width:100%;border-radius:8px">` : '<p class="gris">Sin foto</p>'}<div class="fila"><button class="btn borde" data-k="${k}">${f[k] ? 'Cambiar' : '📷 Tomar foto'}</button></div></div>`).join('')}
-      <button class="btn ancho" id="ir" ${f.frente ? '' : 'disabled'}>Crear PDF</button>`, { atras: inicio });
-    app.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.capture = 'environment'; i.onchange = () => { f[b.dataset.k] = i.files[0]; pintar(); }; i.click(); });
-    $('#ir').onclick = () => trabajando($('#ir'), 'Creando…', async () => {
-      const { PDFDocument } = await libPdf(); const d = await PDFDocument.create(); const p = d.addPage([612, 792]);
-      const W = 85.6 * 72 / 25.4, Hh = 54 * 72 / 25.4; // tamaño real de la credencial: 85.6 × 54 mm
-      let y = 792 - 90;
-      for (const k of ['frente', 'vuelta']) {
-        if (!f[k]) continue; const j = await aJpeg(f[k], 1600, 0.9); const img = await d.embedJpg(j.bytes);
-        const s = Math.min(W / img.width, Hh / img.height), w = img.width * s, hh = img.height * s;
-        p.drawImage(img, { x: (612 - w) / 2, y: y - hh, width: w, height: hh }); y -= Hh + 50;
-      }
-      await resultado('INE y documentos', [[`INE ${hoyCarpeta(Date.now())}.pdf`, pdfBlob(await d.save())]], hIne);
     });
   };
   pintar();
@@ -487,8 +472,8 @@ function hZip() {
 // Lista de herramientas, en el mismo orden y colores que en Android
 const HERRAMIENTAS = [
   ['VER', '👁️', '#00897B', 'Ver PDF', 'Abre y lee cualquier documento', () => verPdf()],
-  ['ESCANEAR', '📄', '#00897B', 'Escanear documento', 'Foto de una hoja y guardar en PDF', () => hImagenes('Escanear documento', 'Toma foto de cada hoja; se mejora el contraste y quedan en un PDF.', true)],
-  ['INE', '🪪', '#8E1B47', 'INE y documentos', 'INE, licencia o credencial: frente y vuelta en una hoja', hIne],
+  ['ESCANEAR', '📄', '#00897B', 'Escanear documento', 'Foto de una hoja, recorte automático y guardar en PDF', () => hImagenes('Escanear documento', 'Toma foto de cada hoja: se recorta sola, se mejora el contraste y queda en un PDF.', true)],
+  ['INE', '🪪', '#8E1B47', 'INE y documentos', 'INE, licencia o credencial: frente y vuelta en una hoja', () => hIne()],
   ['LEER', '🔊', '#6A3FC3', 'Leer y resumir', 'Escucha el PDF en voz alta y saca un resumen', hLeer],
   ['MIS_ARCHIVOS', '📁', '#00695C', 'Mis archivos', 'Todo lo que has guardado, para compartir', () => vistaArchivos('')],
   ['EDITAR', '✏️', '#2B59C3', 'Editar PDF', 'Cambia o borra palabras, agrega texto', null],
@@ -505,19 +490,20 @@ const HERRAMIENTAS = [
   ['PDF_A_JPG', '🏞️', '#D81B60', 'PDF a JPG', 'Cada página como imagen', hPdfAJpg],
   ['MARCA_AGUA', '💧', '#0277BD', 'Marca de agua', 'Texto transparente en diagonal', hMarcaAgua],
   ['NUMERAR', '🔢', '#455A64', 'Números de página', 'Agrega 1/10 o Página 1 de 10', hNumerar],
-  ['PROTEGER', '🔒', '#37474F', 'Proteger PDF', 'Ponle contraseña', null],
-  ['DESBLOQUEAR', '🔓', '#558B2F', 'Desbloquear PDF', 'Quita la contraseña (si la sabes)', null],
+  ['PROTEGER', '🔒', '#37474F', 'Proteger PDF', 'Ponle contraseña', () => hProteger()],
+  ['DESBLOQUEAR', '🔓', '#558B2F', 'Desbloquear PDF', 'Quita la contraseña (si la sabes)', () => hDesbloquear()],
   ['WORD_A_PDF', '📘', '#1565C0', 'Word a PDF', 'Documentos .docx a PDF', null],
-  ['EXCEL_A_PDF', '📗', '#1E7E45', 'Excel a PDF', 'Hojas .xlsx o .csv a PDF', null],
+  ['EXCEL_A_PDF', '📗', '#1E7E45', 'Excel a PDF', 'Hojas .xlsx o .csv a PDF', () => hExcelAPdf()],
   ['PPT_A_PDF', '📙', '#D24726', 'PowerPoint a PDF', 'Presentaciones .pptx a PDF', null],
-  ['PDF_A_EXCEL', '📊', '#1E7E45', 'PDF a Excel', 'Tablas y datos a Excel', null],
-  ['PDF_A_PPT', '📽️', '#D24726', 'PDF a PowerPoint', 'Cada hoja como diapositiva', null],
+  ['PDF_A_EXCEL', '📊', '#1E7E45', 'PDF a Excel', 'Tablas y datos a Excel', () => hPdfAExcel()],
+  ['PDF_A_PPT', '📽️', '#D24726', 'PDF a PowerPoint', 'Cada hoja como diapositiva', () => hPdfAPpt()],
   ['QR', '🔳', '#263238', 'Códigos QR', 'Crea QR: enlace, WhatsApp, Wi-Fi', hQr],
-  ['MEJORAR_FOTO', '✨', '#E91E63', 'Mejorar foto', 'Más nítida, con mejor luz y color', null],
+  ['LEER_QR', '📷', '#00695C', 'Leer QR', 'Escanea un código QR con la cámara o desde una foto', () => hLeerQr()],
+  ['MEJORAR_FOTO', '✨', '#E91E63', 'Mejorar foto', 'Más nítida, con mejor luz y color', () => hMejorarFoto()],
   ['MIS_FIRMAS', '🖋️', '#0D2A7A', 'Mis firmas', 'Guarda tus firmas con nombre', hMisFirmas],
   ['IMG_A_TEXTO', '🔍', '#5E35B1', 'Imagen a texto', 'Saca el texto de fotos', null],
-  ['PDF_A_WORD', '📄', '#1565C0', 'PDF a Word', 'Pasa el texto a un .docx', null],
+  ['PDF_A_WORD', '📄', '#1565C0', 'PDF a Word', 'Pasa el texto a un .docx', () => hPdfAWord()],
   ['PDF_A_TEXTO', '🧾', '#6D4C41', 'PDF a texto', 'Saca todo el texto a un .txt', hPdfATexto],
-  ['COMPRIMIR_ARCHIVOS', '🗂️', '#2E7D32', 'Comprimir Word, Excel y más', 'Reduce cualquier archivo', null],
+  ['COMPRIMIR_ARCHIVOS', '🗂️', '#2E7D32', 'Comprimir Word, Excel y más', 'Reduce cualquier archivo', () => hComprimirArchivos()],
   ['CREAR_ZIP', '📦', '#795548', 'Carpeta comprimida (ZIP)', 'Junta varios archivos en un .zip', hZip],
 ];
