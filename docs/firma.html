@@ -29,7 +29,8 @@ const c = document.getElementById('c');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, x => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[x]));
 const sha1 = async t => [...new Uint8Array(await crypto.subtle.digest('SHA-1', new TextEncoder().encode(t)))].map(b => b.toString(16).padStart(2, '0')).join('');
 const token = (new URLSearchParams(location.search).get('t') || '').replace(/[^a-zA-Z0-9]/g, '');
-let base, sol, firmaPng = null, modo = 'dibujar';
+let base, sol, firmaPng = null, modo = 'dibujar', tinta = null, ultimaFoto = null;
+const TINTAS = [['#0D2A7A', 'Azul marino'], ['#000000', 'Negro'], ['#1565C0', 'Azul'], ['#1B5E20', 'Verde'], ['#C62828', 'Rojo']];
 
 async function leer(id) {
   const r = await fetch(DOCS + id + '?key=' + KEY);
@@ -63,7 +64,7 @@ function prepararLienzo() {
   const r = cv.getBoundingClientRect(); const k = window.devicePixelRatio || 1;
   cv.width = r.width * k; cv.height = r.height * k;
   const g = cv.getContext('2d'); g.scale(k, k);
-  g.lineWidth = 2.6; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = '#0D2A7A';
+  g.lineWidth = 2.6; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = tinta || '#0D2A7A';
   let dibujando = false, ultimo = null; cv.dataset.vacio = '1';
   const pos = e => { const b = cv.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
   cv.onpointerdown = e => { dibujando = true; ultimo = pos(e); cv.setPointerCapture(e.pointerId); };
@@ -76,17 +77,19 @@ function prepararLienzo() {
 }
 
 /* Recorta lo que tiene tinta y lo deja sin fondo (PNG transparente) */
-function recortar(cv, umbral) {
+function recortar(cv, umbral, dibujada) {
+  const rgb = tinta && [1, 3, 5].map(i => parseInt(tinta.slice(i, i + 2), 16));
   const g = cv.getContext('2d'); const w = cv.width, h = cv.height;
   const d = g.getImageData(0, 0, w, h); const px = d.data;
   let x0 = w, y0 = h, x1 = -1, y1 = -1;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const i = (y * w + x) * 4;
     const lum = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
-    if (px[i + 3] < 10 || lum > umbral) { px[i + 3] = 0; continue; }
+    if (px[i + 3] < 10 || (!dibujada && lum > umbral)) { px[i + 3] = 0; continue; }
     // tinta: más oscura y opaca según qué tan oscura era
-    px[i + 3] = Math.min(255, Math.round((umbral - lum) / umbral * 255 * 1.6));
-    px[i] = Math.round(px[i] * 0.5); px[i + 1] = Math.round(px[i + 1] * 0.5); px[i + 2] = Math.round(px[i + 2] * 0.55);
+    if (!dibujada) px[i + 3] = Math.min(255, Math.round((umbral - lum) / umbral * 255 * 1.6));
+    if (rgb) { px[i] = rgb[0]; px[i + 1] = rgb[1]; px[i + 2] = rgb[2]; }
+    else if (!dibujada) { px[i] = Math.round(px[i] * 0.5); px[i + 1] = Math.round(px[i + 1] * 0.5); px[i + 2] = Math.round(px[i + 2] * 0.55); }
     if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
   }
   if (x1 < 0) return null;
@@ -100,6 +103,7 @@ function recortar(cv, umbral) {
 }
 
 function firmaDeFoto(file) {
+  ultimaFoto = file;
   const img = new Image();
   img.onload = () => {
     const k = Math.min(1, 1400 / Math.max(img.width, img.height));
@@ -125,6 +129,18 @@ function pintarModo() {
   if (modo === 'dibujar') prepararLienzo();
 }
 
+function pintarTintas() {
+  const z = document.getElementById('tintas'); if (!z) return;
+  z.innerHTML = '<span class="gris">Color:</span>' + TINTAS.map(([c, n]) => `<button type="button" aria-label="${n}" aria-pressed="${c === tinta}" data-c="${c}" style="width:40px;height:40px;border-radius:20px;background:${c};border:3px solid ${c === tinta ? '#FF9800' : '#fff'};box-shadow:0 0 0 1px #9e9e9e"></button>`).join('');
+  z.querySelectorAll('[data-c]').forEach(b => b.onclick = () => {
+    tinta = b.dataset.c; pintarTintas();
+    // Lo que ya estaba dibujado (o la foto) cambia de color sin tener que firmar otra vez
+    const cv = document.getElementById('lienzo'), g = cv.getContext('2d'); g.strokeStyle = tinta;
+    g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = tinta; g.fillRect(0, 0, cv.width, cv.height); g.restore();
+    if (ultimaFoto) firmaDeFoto(ultimaFoto);
+  });
+}
+
 async function enviar() {
   const err = document.getElementById('err'); err.textContent = '';
   const nombre = document.getElementById('nombre').value.trim();
@@ -133,7 +149,7 @@ async function enviar() {
   if (modo === 'dibujar') {
     const cv = document.getElementById('lienzo');
     if (cv.dataset.vacio) { err.textContent = 'Dibuja tu firma en el recuadro blanco'; return; }
-    png = recortar(cv, 200);
+    png = recortar(cv, 255, true);
   } else png = firmaPng;
   if (!png) { err.textContent = modo === 'foto' ? 'Primero toma o elige la foto de tu firma' : 'Dibuja tu firma'; return; }
   if (!document.getElementById('ok').checked) { err.textContent = 'Marca la casilla para aceptar'; return; }
@@ -158,6 +174,7 @@ async function enviar() {
     sol = await leer(base + '_fir00');
     if (!sol) { c.innerHTML = '<p>Esta solicitud de firma ya no existe. Pide un enlace nuevo.</p>'; return; }
   } catch { c.innerHTML = '<p>No se pudo abrir. Revisa tu internet y vuelve a intentar.</p>'; return; }
+  if (/^#[0-9A-F]{6}$/i.test(sol.color || '')) tinta = sol.color; else if (sol.color === 'elige') tinta = TINTAS[0][0];
   document.title = 'Firma · ' + sol.nombre;
   if (sol.estado === 'firmado') {
     c.innerHTML = `<div class="tarjeta listo" style="text-align:center"><h3>Este documento ya está firmado</h3><p>${esc(sol.nombre)}</p><p class="gris">Firmó: ${esc(sol.firmante || '')}</p></div>`;
@@ -168,6 +185,7 @@ async function enviar() {
       ${sol.archivo ? `<button class="btn ancho" id="verDoc" style="margin-top:10px">📄 Ver documento (${esc(sol.archivo.nombre)})</button>` : ''}</div>
     <label class="campo"><span>Tu nombre completo</span><input type="text" id="nombre" autocomplete="name"></label>
     <div class="pestanas"><button class="btn" id="tabDib">✍️ Firmar aquí</button><button class="btn" id="tabFoto">📷 Foto de mi firma</button></div>
+    ${sol.color === 'elige' ? '<div id="tintas" style="display:flex;gap:10px;align-items:center;margin:12px 0"></div>' : ''}
     <div id="zonaDib"><p class="gris" style="margin:4px 0">Firma con el dedo dentro del recuadro.</p><canvas id="lienzo"></canvas>
       <button class="btn" id="borrar" style="margin-top:8px">Borrar y volver a firmar</button></div>
     <div id="zonaFoto" style="display:none"><p class="gris" style="margin:4px 0">Firma en una hoja blanca con pluma oscura y tómale foto. Se le quita el fondo solo.</p>
@@ -182,7 +200,7 @@ async function enviar() {
   document.getElementById('foto').onchange = e => e.target.files[0] && firmaDeFoto(e.target.files[0]);
   document.getElementById('foto2').onchange = e => e.target.files[0] && firmaDeFoto(e.target.files[0]);
   document.getElementById('enviar').onclick = enviar;
-  pintarModo();
+  pintarModo(); pintarTintas();
 })();
 </script>
 </body>
