@@ -1,6 +1,6 @@
 // Guarda la app para que abra sin internet. Cambia VERSION en cada actualización.
 const VERSION = 'pdffacil-web-15';
-const ARCHIVOS = ['./', 'index.html', 'estilo.css', 'app.js', 'manifest.webmanifest', 'icono-180.png', 'icono-192.png', 'icono-512.png', 'lib/jszip.min.js', 'lib/docx-preview.min.js', 'herramientas.js', 'camara.js', 'mas.js'];
+const ARCHIVOS = ['./', 'index.html', 'estilo.css', 'app.js', 'manifest.webmanifest', 'icono-180.png', 'icono-192.png', 'icono-512.png', 'lib/jszip.min.js', 'lib/docx-preview.min.js', 'herramientas.js', 'camara.js', 'mas.js', 'editor.js'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(ARCHIVOS)).then(() => self.skipWaiting()));

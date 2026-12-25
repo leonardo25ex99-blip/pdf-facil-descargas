@@ -476,7 +476,7 @@ const HERRAMIENTAS = [
   ['INE', '🪪', '#8E1B47', 'INE y documentos', 'INE, licencia o credencial: frente y vuelta en una hoja', () => hIne()],
   ['LEER', '🔊', '#6A3FC3', 'Leer y resumir', 'Escucha el PDF en voz alta y saca un resumen', hLeer],
   ['MIS_ARCHIVOS', '📁', '#00695C', 'Mis archivos', 'Todo lo que has guardado, para compartir', () => vistaArchivos('')],
-  ['EDITAR', '✏️', '#2B59C3', 'Editar PDF', 'Cambia o borra palabras, agrega texto', null],
+  ['EDITAR', '✏️', '#2B59C3', 'Editar PDF', 'Cambia o borra palabras, agrega texto', () => hEditar()],
   ['FIRMAR', '✍️', '#3F51B5', 'Firmar PDF', 'Dibuja tu firma y colócala', hFirmar],
   ['CONTRATOS', '📝', '#00796B', 'Llenar contratos', 'Marca los datos que cambian y llénalos rápido (Word, Excel)', () => vistaContratos()],
   ['UNIR', '🔗', '#E5532D', 'Unir PDF', 'Junta varios PDF en uno', hUnir],
