@@ -59,6 +59,14 @@ async function sha1(t) { return hex(await crypto.subtle.digest('SHA-1', enc(t)))
 const diaHoy = () => Math.floor((Date.now() - Date.UTC(2026, 0, 1)) / 86400000) + 1;
 const fechaDeDia = d => new Date(Date.UTC(2026, 0, 1) + (d - 1) * 86400000).toLocaleDateString('es-MX', { timeZone: 'UTC' });
 
+// Las cuentas (contraseñas) las revisa el servidor de PDF Fácil: la huella de la contraseña ya no baja al teléfono
+const SERVIDOR = 'https://pdf-facil-pagos.leonardo25-ex99.workers.dev';
+async function servidor(ruta, cuerpo) {
+  const r = await fetch(SERVIDOR + ruta, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(cuerpo) });
+  let j = {}; try { j = await r.json(); } catch { }
+  if (!r.ok) { const e = new Error(j.error || ('El servidor respondió ' + r.status)); e.status = r.status; throw e; }
+  return j;
+}
 async function obtenerCuenta(tel) {
   const d = await fsGet('solicitudes/C' + digitos(tel));
   if (!d) return null;
@@ -85,9 +93,10 @@ function estadoLicencia(p) {
 async function refrescarCuenta() {
   const p = Perfil.get(); if (!p) return;
   try {
-    const c = await obtenerCuenta(p.telefono);
-    if (!c) { p.estado = 'revocada'; Perfil.set(p); return; }
-    if (c.clave !== p.huella) { Perfil.borrar(); return; } // cambiaron la contraseña: que vuelva a entrar
+    if (!p.sesion) { Perfil.borrar(); return; } // versión anterior: que vuelva a entrar
+    let c;
+    try { c = await servidor('/v1/cuenta/perfil', { telefono: p.telefono, sesion: p.sesion }); }
+    catch (e) { if (e.status === 401) Perfil.borrar(); return; } // cambiaron la contraseña: que vuelva a entrar
     Object.assign(p, { nombre: c.nombre, dependencia: c.dependencia, correo: c.correo, vence: c.vence, estado: c.estado });
     Perfil.set(p);
   } catch { /* sin internet: se usa lo guardado */ }
@@ -391,12 +400,9 @@ function vistaEntrar() {
     if (tel.length < 10) { err.textContent = 'Escribe tu número de WhatsApp de 10 dígitos'; return; }
     $('#entrar').disabled = true; $('#entrar').textContent = 'Revisando…';
     try {
-      const c = await obtenerCuenta(tel);
-      if (!c) throw new Error('No hay una cuenta con ese número. Si ya usas PDF Fácil en otro equipo, crea tu contraseña ahí en «Mi cuenta».');
-      if (!c.clave || !c.sal) throw new Error('Esa cuenta todavía no tiene contraseña. Créala en tu otro equipo, en «Mi cuenta».');
-      if (await huella(clave, c.sal) !== c.clave) throw new Error('La contraseña no es correcta');
+      const c = await servidor('/v1/cuenta/entrar', { telefono: tel, clave, sesion: true, plataforma: 'iPhone' });
       if (c.estado === 'revocada') throw new Error('Tu cuenta está desactivada. Pide que la reactiven.');
-      Perfil.set({ telefono: tel, nombre: c.nombre, dependencia: c.dependencia, correo: c.correo, vence: c.vence, estado: c.estado, huella: c.clave });
+      Perfil.set({ telefono: tel, nombre: c.nombre, dependencia: c.dependencia, correo: c.correo, vence: c.vence, estado: c.estado, sesion: c.sesion });
       inicio();
     } catch (e) { err.textContent = e.message.includes('fetch') ? 'Sin internet. Conéctate para entrar.' : e.message; }
     $('#entrar').disabled = false; $('#entrar').textContent = 'Entrar';
@@ -429,15 +435,12 @@ function vistaRegistrarme(telIni) {
     if (c1 !== $('#rC2').value) return err.textContent = 'Las contraseñas no son iguales';
     const b = $('#rOk'); b.disabled = true; b.textContent = 'Mandando…';
     try {
-      const ya = await obtenerCuenta(tel);
-      if (ya) throw new Error(ya.clave ? 'Ese número ya tiene cuenta. Entra con tu contraseña o usa «Olvidé mi contraseña».' : 'Ese número ya está registrado. Crea tu contraseña en «Mi cuenta» desde tu otro equipo.');
+      const nueva = await servidor('/v1/cuenta/registrar', { telefono: tel, nombre, dependencia: dep, correo, clave: c1 });
       const id = await idEquipoWeb(tel);
       const s = await fsPatch('solicitudes/' + id, { nombre: S(nombre), telefono: S(tel), nota: S('Registro desde iPhone'), estado: S('pendiente'), codigo: S(''), dependencia: S(dep), fecha: I(Date.now()), plataforma: S('iPhone'), correo: S(correo) },
         { mask: ['nombre', 'telefono', 'nota', 'estado', 'codigo', 'dependencia', 'fecha', 'plataforma', 'correo'] });
       if (!s.ok) throw new Error('No se pudo mandar la solicitud (' + s.status + ')');
-      const sal = nuevaSal(), h = await huella(c1, sal);
-      await parcharCuenta(tel, { sal: S(sal), clave: S(h), nombre: S(nombre), dependencia: S(dep), correo: S(correo) });
-      Perfil.set({ telefono: tel, nombre, dependencia: dep, correo, vence: -1, estado: '', huella: h });
+      Perfil.set({ telefono: tel, nombre, dependencia: dep, correo, vence: -1, estado: '', sesion: nueva.sesion });
       aviso('Listo: se mandó tu solicitud. Te avisan por WhatsApp cuando te activen.', 5000);
       inicio();
     } catch (e) { err.textContent = String(e.message).includes('fetch') ? 'Sin internet. Conéctate para registrarte.' : e.message; b.disabled = false; b.textContent = 'Mandar solicitud'; }
@@ -458,9 +461,7 @@ function vistaRestablecer(telIni) {
   $('#pedir').onclick = async () => {
     const tel = digitos($('#tel').value);
     try {
-      const c = await obtenerCuenta(tel); if (!c) throw new Error('No hay una cuenta con ese número');
-      if (!c.clave) throw new Error('Esa cuenta todavía no tiene contraseña.');
-      await parcharCuenta(tel, { reset: S('pedido'), resetFecha: I(Date.now()) });
+      await servidor('/v1/cuenta/olvide', { telefono: tel });
       aviso('Listo. Cuando te llegue el código por WhatsApp, escríbelo aquí.', 5000);
     } catch (e) { $('#err').textContent = e.message; }
   };
@@ -470,14 +471,7 @@ function vistaRestablecer(telIni) {
     if (n1.length < 4) { err.textContent = 'La contraseña debe tener al menos 4 caracteres'; return; }
     if (n1 !== $('#n2').value) { err.textContent = 'Las contraseñas no son iguales'; return; }
     try {
-      const c = await obtenerCuenta(tel); if (!c) throw new Error('No hay una cuenta con ese número');
-      const f = c.f, reset = leerS(f, 'reset');
-      if (reset === 'pedido') throw new Error('Todavía no te autorizan. Cuando te llegue el código por WhatsApp, escríbelo aquí.');
-      if (reset !== 'listo') throw new Error('No hay un restablecimiento pendiente. Pide uno primero.');
-      if (Date.now() > leerI(f, 'resetVence')) throw new Error('El código ya venció. Pide otro.');
-      if (await huella(cod, leerS(f, 'resetSal')) !== leerS(f, 'resetHuella')) throw new Error('El código no es correcto');
-      const sal = nuevaSal();
-      await parcharCuenta(tel, { sal: S(sal), clave: S(await huella(n1, sal)), reset: S(''), resetHuella: S(''), resetSal: S('') });
+      await servidor('/v1/cuenta/restablecer', { telefono: tel, codigo: cod, clave: n1 });
       aviso('Contraseña cambiada. Ya puedes entrar.'); vistaEntrar();
     } catch (e) { err.textContent = e.message; }
   };
