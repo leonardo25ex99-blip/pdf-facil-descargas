@@ -59,6 +59,8 @@ async function sha1(t) { return hex(await crypto.subtle.digest('SHA-1', enc(t)))
 const diaHoy = () => Math.floor((Date.now() - Date.UTC(2026, 0, 1)) / 86400000) + 1;
 const fechaDeDia = d => new Date(Date.UTC(2026, 0, 1) + (d - 1) * 86400000).toLocaleDateString('es-MX', { timeZone: 'UTC' });
 
+const LEGAL = '<p class="gris" style="text-align:center;font-size:12px"><a href="legal/privacidad.html" target="_blank" style="color:var(--verde)">Aviso de privacidad</a> · <a href="legal/terminos.html" target="_blank" style="color:var(--verde)">Términos</a> · <a href="legal/licencias.html" target="_blank" style="color:var(--verde)">Licencias</a></p>';
+const AVISO_CORTO = '<p class="gris" style="font-size:12px">Leonardo Javier Garza Cadena, desarrollador de PDF Fácil, usa tu nombre, teléfono, correo y dependencia para activar tu licencia, tu cuenta y darte soporte. También, si no te opones, para avisos de la app y estadísticas; puedes negarte escribiendo a leonardo25.ex99@gmail.com. Tus documentos se procesan en tu equipo. <a href="legal/privacidad.html" target="_blank" style="color:var(--verde)">Aviso de privacidad completo</a>.</p>';
 // Las cuentas (contraseñas) las revisa el servidor de PDF Fácil: la huella de la contraseña ya no baja al teléfono
 const SERVIDOR = 'https://pdf-facil-pagos.leonardo25-ex99.workers.dev';
 async function servidor(ruta, cuerpo) {
@@ -390,7 +392,7 @@ function vistaEntrar() {
     <p id="err" style="color:#C62828"></p>
     <p style="text-align:center"><a href="#" id="olvide" style="color:var(--verde)">Olvidé mi contraseña</a></p>
     <div class="tarjeta"><h3>¿Todavía no tienes cuenta?</h3><p class="gris">Regístrate aquí con tus datos. Cuando te autoricen, podrás usar todas las herramientas.</p><button class="btn borde ancho" id="registro">Registrarme</button></div>
-    <p class="gris" style="text-align:center">PDF Fácil para iPhone · ${VERSION_WEB}</p>`);
+    <p class="gris" style="text-align:center">PDF Fácil para iPhone · ${VERSION_WEB}</p>${LEGAL}`);
   $('#olvide').onclick = e => { e.preventDefault(); vistaRestablecer($('#tel').value); };
   $('#ver').onchange = () => { $('#clave').type = $('#ver').checked ? 'text' : 'password'; };
   $('#registro').onclick = () => vistaRegistrarme($('#tel').value);
@@ -423,7 +425,7 @@ function vistaRegistrarme(telIni) {
     <label class="campo"><span>Contraseña (mínimo 4)</span><input type="password" id="rC1" autocomplete="new-password" autocapitalize="off"></label>
     <label class="campo"><span>Escríbela otra vez</span><input type="password" id="rC2" autocomplete="new-password" autocapitalize="off"></label>
     <button class="btn ancho" id="rOk">Mandar solicitud</button>
-    <p id="err" style="color:#C62828"></p>`, { atras: vistaEntrar });
+    <p id="err" style="color:#C62828"></p>${AVISO_CORTO}`, { atras: vistaEntrar });
   $('#rOk').onclick = async () => {
     const nombre = $('#rNom').value.trim().toUpperCase(), tel = digitos($('#rTel').value), correo = $('#rCor').value.trim().toLowerCase(), dep = $('#rDep').value.trim().toUpperCase(), c1 = $('#rC1').value;
     const err = $('#err'); err.textContent = '';
@@ -507,8 +509,16 @@ function vistaCuenta() {
     <p style="margin:8px 0 0">Licencia: <b>${est === 'ok' ? (p.vence === 0 ? 'permanente' : 'vigente hasta el ' + fechaDeDia(p.vence)) : est === 'vencida' ? 'vencida' : est === 'revocada' ? 'desactivada' : 'sin licencia'}</b></p></div>
     <p class="gris">Para cambiar tu nombre o contraseña, hazlo desde tu celular Android o Windows en «Mi cuenta».</p>
     <button class="btn borde ancho" id="salir">Cerrar sesión</button>
-    <p class="gris" style="margin-top:10px">Tus archivos y plantillas se quedan guardados en este iPhone para cuando vuelvas a entrar.</p>`, { atras: inicio });
+    <p class="gris" style="margin-top:10px">Tus archivos y plantillas se quedan guardados en este iPhone para cuando vuelvas a entrar.</p>
+    <button class="btn borde ancho" id="borrarCuenta" style="color:#C62828;border-color:#C62828;margin-top:18px">Borrar mi cuenta</button>
+    <p class="gris" style="font-size:12px">Se borran tu cuenta, los equipos activados con tu número y tu ficha para compartir archivos. Las licencias ligadas a tu número se desactivan y no se pueden recuperar.</p>${LEGAL}`, { atras: inicio });
   $('#salir').onclick = () => { Perfil.borrar(); vistaEntrar(); };
+  $('#borrarCuenta').onclick = async () => {
+    if (!confirm('¿Borrar tu cuenta para siempre? Tus licencias ligadas a este número se desactivan y no se pueden recuperar.')) return;
+    const b = $('#borrarCuenta'); b.disabled = true; b.textContent = 'Borrando…';
+    try { await servidor('/v1/cuenta/borrar', { telefono: p.telefono, sesion: p.sesion }); Perfil.borrar(); aviso('Tu cuenta se borró'); vistaEntrar(); }
+    catch (e) { aviso(e.message); b.disabled = false; b.textContent = 'Borrar mi cuenta'; }
+  };
 }
 async function verPdf() {
   const [f] = await elegirArchivo('application/pdf,.pdf,.docx,.xlsx,.pptx,.txt,image/*'); if (!f) return;

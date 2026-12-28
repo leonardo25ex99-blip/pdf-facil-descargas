@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="es-MX"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Borrar mi cuenta · PDF Fácil</title><link rel="stylesheet" href="estilo-legal.css"></head><body>
+<nav><a href="../">PDF Fácil</a><a href="privacidad.html">Privacidad</a><a href="terminos.html">Términos</a></nav>
+<h1>Borrar mi cuenta de PDF Fácil</h1>
+<p>Puedes borrar tu cuenta aquí o dentro de la app, en <strong>Mi cuenta › Borrar mi cuenta</strong>.</p>
+<div class="caja">
+<strong>Qué se borra:</strong> tu cuenta (nombre, teléfono, correo, dependencia y contraseña), los equipos activados con tu número y tu ficha del directorio para compartir archivos. Tus sesiones abiertas se cierran.<br>
+<strong>Qué se conserva:</strong> los datos mínimos de tus pagos (sin tu nombre) durante 5 años, porque lo exige la ley fiscal.<br>
+<strong>Importante:</strong> las licencias ligadas a tu número se desactivan y no se pueden recuperar. Tus archivos guardados en tu teléfono o PC no se tocan.
+</div>
+<form id="f">
+<label>Número de WhatsApp (10 dígitos)<input id="tel" inputmode="numeric" autocomplete="tel" maxlength="14" required></label>
+<label>Contraseña de tu cuenta<input id="clave" type="password" autocomplete="current-password" required></label>
+<label style="display:flex;gap:8px;align-items:center"><input id="ok" type="checkbox" style="width:auto" required> Entiendo que mi cuenta y mis licencias se borran para siempre.</label>
+<button id="b">Borrar mi cuenta</button>
+<p id="msg" role="status"></p>
+</form>
+<h2>¿No tienes contraseña o no tienes cuenta?</h2>
+<p>Si activaste PDF Fácil solo con tu nombre y número (sin crear cuenta), o quieres borrar otros datos (archivos que compartiste, firmas a distancia, tablas, registros o reportes), escríbenos a <a href="mailto:leonardo25.ex99@gmail.com?subject=Borrar%20mis%20datos%20de%20PDF%20F%C3%A1cil">leonardo25.ex99@gmail.com</a> con tu nombre, tu número y el ID de equipo que aparece en la app. Te respondemos en máximo 20 días.</p>
+<script>
+document.getElementById("f").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const b = document.getElementById("b"), m = document.getElementById("msg");
+  b.disabled = true; m.textContent = "Borrando…";
+  try {
+    const r = await fetch("https://pdf-facil-pagos.leonardo25-ex99.workers.dev/v1/cuenta/borrar", { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ telefono: document.getElementById("tel").value, clave: document.getElementById("clave").value }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || "No se pudo borrar (" + r.status + ")");
+    m.textContent = "Listo. Tu cuenta se borró.";
+    document.getElementById("f").reset();
+  } catch (x) { m.textContent = x.message; b.disabled = false; }
+});
+</script>
+</body></html>
