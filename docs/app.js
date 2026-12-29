@@ -424,6 +424,7 @@ function vistaRegistrarme(telIni) {
     <label class="campo"><span>Dependencia o lugar donde trabajas</span><input type="text" id="rDep" placeholder="ej. CFE"></label>
     <label class="campo"><span>Contraseña (mínimo 4)</span><input type="password" id="rC1" autocomplete="new-password" autocapitalize="off"></label>
     <label class="campo"><span>Escríbela otra vez</span><input type="password" id="rC2" autocomplete="new-password" autocapitalize="off"></label>
+    <label style="display:flex;gap:8px;align-items:flex-start;margin:4px 0 12px"><input type="checkbox" id="rAcepto" style="margin-top:3px"> <span>Acepto los <a href="legal/terminos.html" target="_blank" style="color:var(--verde)">términos y condiciones</a> y el <a href="legal/privacidad.html" target="_blank" style="color:var(--verde)">aviso de privacidad</a></span></label>
     <button class="btn ancho" id="rOk">Mandar solicitud</button>
     <p id="err" style="color:#C62828"></p>${AVISO_CORTO}`, { atras: vistaEntrar });
   $('#rOk').onclick = async () => {
@@ -435,12 +436,13 @@ function vistaRegistrarme(telIni) {
     if (!dep) return err.textContent = 'Escribe tu dependencia o lugar de trabajo';
     if (c1.length < 4) return err.textContent = 'La contraseña debe tener al menos 4 caracteres';
     if (c1 !== $('#rC2').value) return err.textContent = 'Las contraseñas no son iguales';
+    if (!$('#rAcepto').checked) return err.textContent = 'Para crear tu cuenta acepta los términos y el aviso de privacidad';
     const b = $('#rOk'); b.disabled = true; b.textContent = 'Mandando…';
     try {
       const nueva = await servidor('/v1/cuenta/registrar', { telefono: tel, nombre, dependencia: dep, correo, clave: c1 });
       const id = await idEquipoWeb(tel);
-      const s = await fsPatch('solicitudes/' + id, { nombre: S(nombre), telefono: S(tel), nota: S('Registro desde iPhone'), estado: S('pendiente'), codigo: S(''), dependencia: S(dep), fecha: I(Date.now()), plataforma: S('iPhone'), correo: S(correo) },
-        { mask: ['nombre', 'telefono', 'nota', 'estado', 'codigo', 'dependencia', 'fecha', 'plataforma', 'correo'] });
+      const s = await fsPatch('solicitudes/' + id, { nombre: S(nombre), telefono: S(tel), nota: S('Registro desde iPhone'), estado: S('pendiente'), codigo: S(''), dependencia: S(dep), fecha: I(Date.now()), plataforma: S('iPhone'), correo: S(correo), aceptoLegal: I(Date.now()), versionLegal: S('2026-12-27'), plataformaLegal: S('web') },
+        { mask: ['nombre', 'telefono', 'nota', 'estado', 'codigo', 'dependencia', 'fecha', 'plataforma', 'correo', 'aceptoLegal', 'versionLegal', 'plataformaLegal'] });
       if (!s.ok) throw new Error('No se pudo mandar la solicitud (' + s.status + ')');
       Perfil.set({ telefono: tel, nombre, dependencia: dep, correo, vence: -1, estado: '', sesion: nueva.sesion });
       aviso('Listo: se mandó tu solicitud. Te avisan por WhatsApp cuando te activen.', 5000);
