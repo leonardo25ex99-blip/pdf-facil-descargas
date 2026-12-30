@@ -155,7 +155,7 @@ async function enviar() {
   if (!document.getElementById('ok').checked) { err.textContent = 'Marca la casilla para aceptar'; return; }
   const b = document.getElementById('enviar'); b.disabled = true; b.textContent = 'Enviando…';
   try {
-    const nuevo = Object.assign({}, sol, { estado: 'firmado', firma: png.split(',')[1], firmante: nombre, fechaFirma: Date.now(), como: modo });
+    const nuevo = Object.assign({}, sol, { estado: 'firmado', firma: png.split(',')[1], firmante: nombre, fechaFirma: Date.now(), como: modo, aceptoLegal: Date.now(), versionLegal: '2026-12-30' });
     const r = await fetch(DOCS + base + '_fir00?key=' + KEY, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ fields: { d: { stringValue: JSON.stringify(nuevo) } } }),
@@ -192,7 +192,8 @@ async function enviar() {
       <div class="fila"><label class="btn" style="text-align:center">📷 Tomar foto<input type="file" accept="image/*" capture="environment" id="foto" hidden></label>
       <label class="btn" style="text-align:center">🖼️ Elegir de galería<input type="file" accept="image/*" id="foto2" hidden></label></div>
       <img id="vista" style="display:none"><p id="msgFoto" class="gris"></p></div>
-    <label style="display:flex;gap:10px;align-items:flex-start;margin:12px 0 16px" class="gris"><input type="checkbox" id="ok" style="margin-top:3px"> Acepto firmar este documento con esta firma.</label>
+    <label style="display:flex;gap:10px;align-items:flex-start;margin:12px 0 8px" class="gris"><input type="checkbox" id="ok" style="margin-top:3px"> <span>Acepto firmar este documento con esta firma, y acepto los <a href="legal/terminos.html" target="_blank">términos</a> y el <a href="legal/privacidad.html#terceros" target="_blank">aviso de privacidad</a>.</span></label>
+    <p class="gris" style="font-size:12px;margin:0 0 16px">Aviso de privacidad: tu nombre y tu firma los recibe <b>${esc(sol.de || 'quien te pidió firmar')}</b> solo para este documento; es quien responde por ellos. PDF Fácil (Leonardo Javier Garza Cadena) solo los guarda y los envía por su cuenta, y no los usa para nada más. Tu firma es una firma electrónica simple. Dudas o borrar tus datos: escribe a quien te lo pidió o a leonardo25.ex99@gmail.com.</p>
     <button class="btn ancho" id="enviar">Enviar mi firma</button><p id="err" style="color:#C62828"></p>`;
   if (sol.archivo) document.getElementById('verDoc').onclick = verArchivo;
   document.getElementById('tabDib').onclick = () => { modo = 'dibujar'; pintarModo(); };
